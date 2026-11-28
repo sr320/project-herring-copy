@@ -79,6 +79,20 @@ nextflow -version
 Nextflow must be 24.10 or later. Containers run with the system Singularity
 (`/usr/bin/singularity`), as in white-whale.
 
+Pull the container images before the first run, and again after any change
+to a `container` line:
+
+```bash
+bin/pull-images.sh
+```
+
+When Nextflow pulls several images at once, the pulls can collide in
+Singularity's blob cache, failing with "conveyor failed to get: no descriptor
+found". That broke the first reference run on raven on 2026-11-28. The script
+pulls one image at a time, through a private blob cache, into the directory
+the raven profile reads, and skips images already there. On klone, run
+`bin/pull-images.sh klone`, which uses Apptainer and the klone cache.
+
 In every shell that runs these steps (tmux included), put kept data on the
 bulk disk:
 
@@ -150,7 +164,7 @@ Once that has finished cleanly, remove the work directory for that batch
 
 ## On klone
 
-The same commands with `-profile klone`. As in white-whale:
+The same commands with `-profile klone`, after `bin/pull-images.sh klone`. As in white-whale:
 
 - Tasks go to `ckpt-all` with account `srlab`, are capped at 4.5 h and retried six times.
 - The head job runs on a non-preemptible partition.
