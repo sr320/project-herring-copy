@@ -18,9 +18,12 @@ The checkout copied from was at `05d3f6b`.
 | `src/herring/dashboard.py`, `site/index.html`, `.github/workflows/pages.yml` (`herring build-dashboard`) | `src/whale/dashboard.py`, `site/index.html`, `.github/workflows/pages.yml` | `05d3f6b` | Rewritten for this project: phases, mirror progress per BioProject, sampling through time; page styles, tiles, tooltip and Pages workflow kept |
 | `data/data_host.yaml` | same path | `05d3f6b` | This project's directory on gannet; layout for alignments, depth and calls |
 | `docs/fastq_mirror.md` | same path | `05d3f6b` | Shortened; herring run selection |
+| `src/herring/reference.py` (`herring fetch-reference`) | `src/whale/reference.py` | `0971e34` | GenBank-only (unannotated) assemblies fetch the genome alone; only gene and exon BEDs and an uncommitted `gene_info.tsv` derived; no transcript FASTA or tx2gene; `HERRING_REFERENCE` |
+| `config/base.config` | same path | `2e67298` | Same desktop, raven and klone profiles (ckpt-all, /gscratch/srlab, retries); `HERRING_*` variables; methylation parameters dropped |
+| `modules/align.nf`, `workflows/*/main.nf` (patterns only) | `modules/enrichment/bowtie2.nf`, `workflows/enrichment/main.nf` | `28c5af5` | Written for bwa-mem2, chunked alignment, CRAM and mosdepth; index SHA-256 guard, stub index guard and run manifest follow white-whale |
 
-Not vendored: `whale fetch-fastq` (staging from the mirror onto the machine
-that runs a workflow), the Nextflow profiles, claims and the registry.
+Not vendored: `whale fetch-fastq` (the align workflow stages FASTQ from gannet
+over HTTPS itself and checks each file's MD5), claims and the registry.
 
 When vendoring more, add a row with the white-whale commit
 (`git -C <white-whale checkout> log -1 --format=%h -- <file>`).

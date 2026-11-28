@@ -1,0 +1,39 @@
+name: Nextflow
+
+# Stub runs of workflows/reference and workflows/align on the simulated test
+# fixtures: checks the DAG, channel logic and publish layout (docs/workflows.md).
+on:
+  push:
+    branches: [main]
+    paths: ["workflows/**", "modules/**", "config/**", "assets/**", "tests/fixtures/**", ".github/workflows/nextflow.yml"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  stub:
+    runs-on: ubuntu-latest
+    env:
+      NXF_VER: "26.04.7"
+      NXF_ANSI_LOG: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Nextflow
+        run: |
+          curl -fsSL https://get.nextflow.io | bash
+          sudo mv nextflow /usr/local/bin/
+      - run: python tests/fixtures/make_workflow_fixtures.py
+      - run: nextflow run workflows/reference -profile test -stub
+      - run: nextflow run workflows/align -profile test -stub
+      - name: Expected outputs
+        run: |
+          test -s results/test/reference/TEST/reference_workflow.json
+          test -f results/test/align/alignments/PRJTEST/S1/S1.TEST.cram
+          test -f results/test/align/depth/PRJTEST/S2/S2.TEST.genes.q20.regions.bed.gz
+          ls results/test/align/runs/*/run_manifest.json

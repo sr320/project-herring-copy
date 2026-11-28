@@ -12,8 +12,8 @@ phases:
     note: Nightly cron on raven since 2026-11-26. 948 GB on gannet by 2026-11-27; PRJNA1023520 and PRJNA179109 complete (4 malformed 2012 runs excluded), PRJNA972458 71% (1,262 of 1,784 files). All from NCBI so far.
   - id: "1"
     title: Pilot
-    status: not_started
-    note: About 40 samples on raven; workflow with a klone profile; cost per sample measured.
+    status: in_progress
+    note: Reference and align workflows written 2026-11-28 (bwa-mem2, CRAM, mosdepth; raven and klone profiles), tested on simulated data. Next, Ch_v3.1 bundle on raven and the 12 truth-set fish; then ~40 samples and cost per sample.
   - id: "2"
     title: Validation
     status: not_started

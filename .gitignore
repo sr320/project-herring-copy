@@ -8,3 +8,6 @@ work/
 .nextflow*
 site/data.json
 .DS_Store
+results/
+samplesheets/
+data/reference/*/

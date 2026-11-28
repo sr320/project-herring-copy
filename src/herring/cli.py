@@ -128,6 +128,112 @@ def mirror_fastq_cmd(accessions, dest, staging, source, jobs, threads, tmp, rate
         sys.exit(1)
 
 
+@main.command("fetch-reference")
+@click.option("--assembly", default=None,
+              help="Assembly id or accession from data/reference/genome_assemblies.yaml (default: Ch_v3.1).")
+@click.option("--dest", default=None, type=click.Path(file_okay=False),
+              help="Bundle directory (default: $HERRING_REFERENCE/<ACCESSION>, else data/reference/<ACCESSION>).")
+@click.option("--plan", "plan_only", is_flag=True, help="Show what would be fetched, with NCBI MD5s; download nothing.")
+@click.option("--check", "check_only", is_flag=True, help="Verify an existing bundle against its provenance.")
+def fetch_reference_cmd(assembly, dest, plan_only, check_only):
+    """Fetch, MD5-verify and derive a reference bundle (genome, GTF, chrom.sizes, gene BEDs).
+
+    The index, masks and window tracks are then built by workflows/reference.
+    """
+    from http.client import HTTPException
+
+    from herring.reference import (
+        ReferenceError,
+        check_bundle,
+        default_bundle_dir,
+        fetch_bundle,
+        plan_bundle,
+        resolve_assembly,
+    )
+
+    repo = _repo()
+    try:
+        record = resolve_assembly(repo, assembly)
+        target = Path(dest) if dest else default_bundle_dir(repo, record["ncbi_assembly_accession"])
+        if check_only:
+            problems = check_bundle(target)
+            for p in problems:
+                click.echo(click.style(f"problem: {p}", fg="red"))
+            if problems:
+                sys.exit(1)
+            click.echo(f"ok: {target} matches its provenance")
+            return
+        if plan_only:
+            plan = plan_bundle(repo, assembly)
+            click.echo(f"{record['assembly_id']} ({record['ncbi_assembly_accession']}) -> {target}")
+            for f in plan["files"]:
+                click.echo(f"  {f['local']:12} {f['ncbi_md5']}  {f['url']}")
+            return
+        prov = fetch_bundle(repo, assembly, dest=target, log=click.echo)
+    except ReferenceError as exc:
+        raise click.ClickException(str(exc)) from None
+    except (OSError, HTTPException) as exc:
+        raise click.ClickException(f"could not read from NCBI (retried): {exc}") from None
+
+    click.echo(f"\n{prov['assembly_id']}: {prov['sequences']:,} sequences, {prov['genome_length'] / 1e6:.1f} Mb")
+    for name, n in prov["feature_counts"].items():
+        click.echo(f"  {name:6} {n:>9,}")
+    if prov["annotation_release_matches_registry"] is False:
+        click.echo(click.style(
+            f"\nThe GTF says {prov['gtf_header'].get('annotation-source')!r}, not the registered "
+            f"{prov['registered_annotation_release']!r}. Update genome_assemblies.yaml before using this bundle.",
+            fg="red"))
+        sys.exit(1)
+    click.echo(f"\nWrote {target}/reference_provenance.json")
+    click.echo(f"Next: nextflow run workflows/reference -profile raven --genome_assembly {prov['ncbi_assembly_accession']}")
+
+
+@main.command("samplesheet")
+@click.option("--accession", required=True, help="BioProject (one of data/mirror_projects.yaml).")
+@click.option("--out", default=None, type=click.Path(dir_okay=False),
+              help="Default: samplesheets/<ACCESSION>.tsv.")
+@click.option("--run", "runs", multiple=True, help="Only this run (repeatable).")
+@click.option("--limit", default=None, type=int, help="At most this many samples (first by sample_id).")
+@click.option("--ledger", default=None, type=click.Path(exists=True, dir_okay=False),
+              help="Read this mirror_manifest.tsv instead of gannet's (data_host.yaml url_base).")
+def samplesheet_cmd(accession, out, runs, limit, ledger):
+    """Write the workflows/align sample sheet for the runs of a BioProject already on gannet."""
+    import urllib.error
+
+    from herring import samplesheet
+    from herring.ena import ENAError
+    from herring.mirror import LEDGER_NAME, MirrorError, load_data_host, read_ledger_text
+    from herring.net import get_text
+
+    repo = _repo()
+    if ledger:
+        text = Path(ledger).read_text()
+    else:
+        base = load_data_host(repo).get("url_base")
+        if not base:
+            raise click.ClickException("data/data_host.yaml has no url_base; pass --ledger.")
+        try:
+            text = get_text(f"{base.rstrip('/')}/raw/{accession}/{LEDGER_NAME}")
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise click.ClickException(f"could not read the gannet ledger: {exc}") from None
+            text = ""
+        except (urllib.error.URLError, OSError) as exc:
+            raise click.ClickException(f"gannet unreachable: {exc}") from None
+    try:
+        rows, notes = samplesheet.build(repo, accession, read_ledger_text(text), runs=list(runs) or None,
+                                        limit=limit)
+    except (ENAError, MirrorError, urllib.error.URLError, OSError) as exc:
+        raise click.ClickException(f"could not read ENA's run report: {exc}") from None
+    for n in notes:
+        click.echo(click.style(f"note: {n}", fg="yellow"), err=True)
+    if not rows:
+        raise click.ClickException(f"no run of {accession} is fully on gannet yet")
+    path = samplesheet.write(rows, Path(out) if out else repo / "samplesheets" / f"{accession}.tsv")
+    n_samples = len({r["sample_id"] for r in rows})
+    click.echo(f"Wrote {path}: {len(rows)} run(s), {n_samples} sample(s)")
+
+
 @main.command("build-dashboard")
 @click.option("--out", default=None, type=click.Path(dir_okay=False), help="Default: site/data.json.")
 @click.option("--no-ena", is_flag=True, help="Do not ask ENA for each project's FASTQ sizes.")

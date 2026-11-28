@@ -1,0 +1,23 @@
+# Reference assemblies samples are aligned to (PLAN.md section 2, References).
+#
+# Every sample goes to the `default: true` assembly (Ch_v3.1), so coordinates
+# and gene IDs are comparable across both species. Pacific samples are also
+# aligned to the Kotzebue Sound assembly for within-Pacific analyses; it has
+# no NCBI annotation, so its bundle holds the genome only.
+#
+# Accessions and the annotation release checked against NCBI's genomes FTP
+# (md5checksums.txt and the GTF header) on 2026-11-28.
+version: "0.1.0"
+assemblies:
+  - assembly_id: "Ch_v3.1"
+    ncbi_assembly_accession: "GCF_040183275.1"
+    species: "Clupea harengus"
+    ncbi_taxid: 7950
+    annotation_release: "GCF_040183275.1-RS_2026_11"
+    default: true
+  - assembly_id: "Clupal_KotzSound"
+    ncbi_assembly_accession: "GCA_056790095.1"
+    species: "Clupea pallasii"
+    ncbi_taxid: 30724
+    annotation_release: null
+    default: false
