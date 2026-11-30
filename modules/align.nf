@@ -7,7 +7,29 @@
 // preemption costs one chunk, not a sample.
 
 
-// meta: sample_id, bioproject, run, layout, md5 (list), n_runs
+// fastp threads and --split_by_lines for one run. In split mode every fastp
+// worker thread writes its own files, so a run gives w * ceil(N / (w * L))
+// chunks: never fewer than w, however small the run (8 threads made a 3.9 M
+// pair run into 8 chunks of 0.5 M). From ENA's read_count N, take the fewest
+// chunks of at most chunk_reads (F = ceil(N / chunk_reads)), using the most
+// threads that give that count, and size the files to the reads each thread
+// gets. Pairs reach threads in packs of 1000, so the limit carries slack.
+// Without a read count, fall back to maxThreads and chunk_reads.
+def fastpSplit(meta, maxThreads, chunkReads) {
+    def n = meta.read_count?.toString()
+    if (!n?.isLong() || n.toLong() <= 0) {
+        return [threads: maxThreads, reads: chunkReads]
+    }
+    def reads = n.toLong()
+    def target = (reads + chunkReads - 1).intdiv(chunkReads)
+    def plans = (1..Math.max(1, maxThreads)).collect { w -> [w, w * (target + w - 1).intdiv(w)] }
+    def best = plans.min { a, b -> a[1] <=> b[1] ?: b[0] <=> a[0] }
+    def perFile = (reads + best[1] - 1).intdiv(best[1])
+    def slack = Math.min(perFile.intdiv(2), Math.max(1000L, perFile.intdiv(100)))
+    return [threads: best[0], reads: Math.max(250L, perFile + slack)]
+}
+
+// meta: sample_id, bioproject, run, layout, md5 (list), n_runs, read_count
 process FASTP {
     tag "${meta.sample_id} ${meta.run}"
     label 'process_medium'
@@ -30,12 +52,14 @@ process FASTP {
     }.join('\n')
     def io = paired ? "-i ${r[0]} -I ${r[1]} -o chunks/${meta.run}_1.fastq.gz -O chunks/${meta.run}_2.fastq.gz --detect_adapter_for_pe"
                     : "-i ${r[0]} -o chunks/${meta.run}.fastq.gz"
+    def split = fastpSplit(meta, task.cpus as int, params.chunk_reads as long)
     """
     # The copy staged from gannet must be the one the mirror verified.
     ${md5check}
     mkdir chunks
-    fastp ${io} -w ${task.cpus} -z 4 \\
-        --split_by_lines ${4L * (params.chunk_reads as long)} --split_prefix_digits 4 \\
+    # ${meta.read_count ?: 'unknown'} reads -> ${split.threads} thread(s), files of up to ${split.reads} reads
+    fastp ${io} -w ${split.threads} -z 4 \\
+        --split_by_lines ${4L * split.reads} --split_prefix_digits 4 \\
         -j ${meta.run}.fastp.json -h ${meta.run}.fastp.html ${params.fastp_args}
     printf 'FASTP:\\n  fastp: "%s"\\n' "\$(fastp --version 2>&1 | grep -Eo '[0-9]+\\.[0-9]+\\.[0-9]+' | head -1)" > versions_fastp.yml
     """

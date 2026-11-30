@@ -45,7 +45,7 @@ sheet records the ledger's MD5 of the gannet copy.
 
 **workflows/align**, per run, then per sample:
 
-1. **fastp** checks each FASTQ against the ledger MD5 (a bad transfer fails here), trims adapters, and splits the reads into chunks of `chunk_reads` (20 M reads or pairs). On klone that keeps every task inside the 4.5 h checkpoint window.
+1. **fastp** checks each FASTQ against the ledger MD5 (a bad transfer fails here), trims adapters, and splits the reads into chunks of `chunk_reads` (20 M reads or pairs). On klone that keeps every task inside the 4.5 h checkpoint window. Each fastp thread writes its own chunk files, so the thread count is set per run from the sample sheet's `read_count`: the fewest chunks of at most 20 M, with as many threads (up to 8) as give that count. A 3.9 M pair run is one chunk on one thread, a 104 M run six chunks on six threads. Without a read count, fastp uses 8 threads, and every run gives at least 8 chunks.
 2. **bwa-mem2 mem** aligns each chunk, with one read group per run, then `samtools fixmate -m` and sort.
 3. **samtools merge** combines all chunks of all runs of a sample, then **markdup** marks duplicates without removing them, and the result is written as CRAM against the bundle's genome.
 4. **samtools stats** and **flagstat** give mapping rate, insert size, duplication and a GC-depth table.

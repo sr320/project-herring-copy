@@ -116,7 +116,8 @@ workflow {
     reads_ch = Channel.fromList(rows).map { r ->
         def paired = r.layout == 'PAIRED'
         def meta = [sample_id: r.sample_id, bioproject: r.bioproject, run: r.run_accession, layout: r.layout,
-                    md5: paired ? [r.md5_1, r.md5_2] : [r.md5_1], n_runs: nRuns[r.sample_id]]
+                    md5: paired ? [r.md5_1, r.md5_2] : [r.md5_1], n_runs: nRuns[r.sample_id],
+                    read_count: r.read_count ?: null]
         def reads = paired ? [fastqFile(r.bioproject, r.fastq_1), fastqFile(r.bioproject, r.fastq_2)]
                            : [fastqFile(r.bioproject, r.fastq_1)]
         tuple(meta, reads)
