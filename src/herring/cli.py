@@ -234,6 +234,40 @@ def samplesheet_cmd(accession, out, runs, limit, ledger):
     click.echo(f"Wrote {path}: {len(rows)} run(s), {n_samples} sample(s)")
 
 
+@main.command("copynumber")
+@click.option("--bioproject", required=True, help="BioProject whose depth tracks to convert.")
+@click.option("--assembly", default=None,
+              help="Assembly id or accession the samples were aligned to (default: Ch_v3.1).")
+@click.option("--results", default=None, type=click.Path(file_okay=False, exists=True),
+              help="Align workflow outdir with depth/ (default: $HERRING_RESULTS).")
+@click.option("--reference-dir", default=None, type=click.Path(file_okay=False, exists=True),
+              help="Reference bundle (default: $HERRING_REFERENCE/<ACCESSION>).")
+@click.option("--sample", "samples", multiple=True, help="Only this sample (repeatable).")
+@click.option("--min-mappability", default=0.9, show_default=True, type=float)
+@click.option("--force", is_flag=True, help="Redo samples that already have copy number.")
+def copynumber_cmd(bioproject, assembly, results, reference_dir, samples, min_mappability, force):
+    """GC-correct and BUSCO-normalise depth into copy number, per sample and per BioProject.
+
+    Writes $HERRING_RESULTS/copynumber/<BIOPROJECT>/ (docs/copynumber.md).
+    """
+    from herring.copynumber import CopyNumberError, Params, default_results_dir, run_bioproject
+    from herring.reference import ReferenceError, default_bundle_dir, resolve_assembly
+
+    repo = _repo()
+    try:
+        acc = resolve_assembly(repo, assembly)["ncbi_assembly_accession"]
+        ref = Path(reference_dir) if reference_dir else default_bundle_dir(repo, acc)
+        res = run_bioproject(Path(results) if results else default_results_dir(), bioproject, acc, ref,
+                             samples=list(samples) or None, force=force,
+                             p=Params(min_mappability=min_mappability), log=click.echo)
+    except (CopyNumberError, ReferenceError) as exc:
+        raise click.ClickException(str(exc)) from None
+    if res["skipped"]:
+        click.echo(f"Already done (use --force to redo): {', '.join(res['skipped'])}")
+    click.echo(f"Wrote {res['out_dir']}: {len(res['done'])} sample(s) now, "
+               f"{len(res['done']) + len(res['skipped'])} in the cohort files")
+
+
 @main.command("build-dashboard")
 @click.option("--out", default=None, type=click.Path(dir_okay=False), help="Default: site/data.json.")
 @click.option("--no-ena", is_flag=True, help="Do not ask ENA for each project's FASTQ sizes.")

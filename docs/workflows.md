@@ -12,7 +12,8 @@ variables instead; see `config/base.config`).
 | 2. Build its index and masks | `nextflow run workflows/reference` | `<bundle>/genomic.fna.fai`, `bwamem2/`, `masks/mappability_k100_e2.bedgraph.gz`, `masks/busco_single_copy.bed`, `windows/windows_1000.tsv.gz`, `reference_workflow.json` |
 | 3. Choose runs | `herring samplesheet --accession <BIOPROJECT>` | `samplesheets/<BIOPROJECT>.tsv` |
 | 4. Align and compute depth | `nextflow run workflows/align` | `$HERRING_RESULTS/alignments/`, `depth/`, `runs/` |
-| 5. Upload | `rsync` to gannet | `reference/`, `alignments/`, `depth/` on gannet |
+| 5. Copy number | `herring copynumber --bioproject <BIOPROJECT>` ([copynumber.md](copynumber.md)) | `$HERRING_RESULTS/copynumber/` |
+| 6. Upload | `rsync` to gannet | `reference/`, `alignments/`, `depth/`, `copynumber/` on gannet |
 
 `<bundle>` is `$HERRING_REFERENCE/<ACCESSION>`. There are two assemblies,
 registered in `data/reference/genome_assemblies.yaml`:
@@ -152,10 +153,18 @@ before a large batch.
 **CPU.** At most two alignment tasks run at once (14 CPUs each), out of the
 32 CPUs the profile allows. Lower `HERRING_MAX_CPUS` if raven is busy.
 
-### 5. Upload and clear
+### 5. Copy number
+
+See [copynumber.md](copynumber.md):
 
 ```bash
-rsync -av $HERRING_RESULTS/alignments $HERRING_RESULTS/depth $HERRING_RESULTS/runs sr320@gannet.fish.washington.edu:/volume1/v1_web/project-herring-copy/
+.venv/bin/herring copynumber --bioproject PRJNA1023520
+```
+
+### 6. Upload and clear
+
+```bash
+rsync -av $HERRING_RESULTS/alignments $HERRING_RESULTS/depth $HERRING_RESULTS/copynumber $HERRING_RESULTS/runs sr320@gannet.fish.washington.edu:/volume1/v1_web/project-herring-copy/
 ```
 
 Once that has finished cleanly, remove the work directory for that batch

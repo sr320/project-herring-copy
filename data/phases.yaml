@@ -13,7 +13,7 @@ phases:
   - id: "1"
     title: Pilot
     status: in_progress
-    note: Reference and align workflows written 2026-11-28 (bwa-mem2, CRAM, mosdepth; raven and klone profiles), tested on simulated data. Next, Ch_v3.1 bundle on raven and the 12 truth-set fish; then ~40 samples and cost per sample.
+    note: Reference and align workflows written 2026-11-28 (bwa-mem2, CRAM, mosdepth; raven and klone profiles), tested on simulated data. Both bundles built and the 12 truth-set fish aligned on raven by 2026-11-30 (99.7 % mapped, 22-32x). Copy number step (GC + BUSCO normalisation) written; residual gene-density and chromosome biases noted in docs/copynumber.md. Next, ~40 samples and cost per sample.
   - id: "2"
     title: Validation
     status: not_started
