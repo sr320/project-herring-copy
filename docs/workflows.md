@@ -150,8 +150,10 @@ use. A batch needs roughly 2.5 times its FASTQ size there: the staged FASTQ,
 the trimmed chunks and the chunk BAMs. Check `df -h /home/shared/16TB_HDD_01`
 before a large batch.
 
-**CPU.** At most two alignment tasks run at once (14 CPUs each), out of the
-32 CPUs the profile allows. Lower `HERRING_MAX_CPUS` if raven is busy.
+**CPU.** At most two alignment tasks run at once, out of the 32 CPUs the
+profile allows. Each takes 13 CPUs, so a sample's merge (6 CPUs) can run
+beside them. Lower `HERRING_MAX_CPUS` if raven is busy; the alignment tasks
+shrink with it (below 22, one alignment task runs beside a merge).
 
 ### 5. Copy number
 
