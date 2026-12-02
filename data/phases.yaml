@@ -9,19 +9,19 @@ phases:
   - id: 0b
     title: Mirror to gannet
     status: in_progress
-    note: Nightly cron on raven since 2026-11-26. 948 GB on gannet by 2026-11-27; PRJNA1023520 and PRJNA179109 complete (4 malformed 2012 runs excluded), PRJNA972458 71% (1,262 of 1,784 files). All from NCBI so far.
+    note: Nightly cron on raven since 2026-11-26. By 2026-12-02, 4.6 TB of 6.7 TB on gannet (3,022 of 3,492 files); 6 of 13 BioProjects complete, including PRJNA642736, PRJNA1137584 and both Pacific series (PRJNA972458, PRJNA1356517). PRJEB25669 under way. All from NCBI so far.
   - id: "1"
     title: Pilot
-    status: in_progress
-    note: Reference and align workflows written 2026-11-28 (bwa-mem2, CRAM, mosdepth; raven and klone profiles), tested on simulated data. Both bundles built and the 12 truth-set fish aligned on raven by 2026-11-30 (99.7 % mapped, 22-32x). Copy number step (GC + BUSCO normalisation) written; residual gene-density and chromosome biases noted in docs/copynumber.md. Next, ~40 samples and cost per sample.
+    status: done
+    note: Reference, align and copy number workflows built and tested. The 12 truth-set fish aligned by 2026-11-30 (99.7 % mapped, 22-32x). The 2026-11-30 pilot of 38 samples from four BioProjects ran without failures; copy number puts 93-98 % of BUSCO genes at 2 copies at 50-65x and 84-93 % at 3-5x, but PRJNA972458 (~2x) is usable only at the population level. Pacific fish aligned to the Kotzebue Sound assembly too (2026-12-01) map slightly more cleanly with the same copy number QC. All results on gannet.
   - id: "2"
     title: Validation
     status: not_started
     note: Truth set from the haplotype-resolved assemblies; downsampling to 15x, 5x and 2x.
   - id: "3"
     title: Scale-out
-    status: not_started
-    note: Alignment and depth on Hyak ckpt-all, one BioProject batch at a time.
+    status: in_progress
+    note: One BioProject batch at a time. Started on raven 2026-12-02 with the remaining 108 PRJNA1356517 fish (capped at 24 CPUs beside the mirror); PRJNA972458 next. Hyak ckpt-all for the larger batches once set up.
   - id: "4"
     title: CNV catalogue
     status: not_started
