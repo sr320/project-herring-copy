@@ -25,7 +25,7 @@
 
 nextflow.enable.dsl = 2
 
-include { FASTP; BWAMEM2_MEM; MERGE_MARKDUP; SAMPLE_STATS; MOSDEPTH } from '../../modules/align.nf'
+include { FASTP; BWAMEM2_MEM; MERGE_MARKDUP; SAMPLE_STATS; MOSDEPTH; fastpSplit } from '../../modules/align.nf'
 
 // The sample sheet, checked whole before anything runs.
 def readSheet(path) {
@@ -118,6 +118,9 @@ workflow {
         def meta = [sample_id: r.sample_id, bioproject: r.bioproject, run: r.run_accession, layout: r.layout,
                     md5: paired ? [r.md5_1, r.md5_2] : [r.md5_1], n_runs: nRuns[r.sample_id],
                     read_count: r.read_count ?: null]
+        // fastp threads (the task's CPUs) and chunk size, from the read count
+        def split = fastpSplit(meta, params.fastp_cpus as int, params.chunk_reads as long)
+        meta += [fastp_threads: split.threads, fastp_split_reads: split.reads]
         def reads = paired ? [fastqFile(r.bioproject, r.fastq_1), fastqFile(r.bioproject, r.fastq_2)]
                            : [fastqFile(r.bioproject, r.fastq_1)]
         tuple(meta, reads)
@@ -159,7 +162,7 @@ workflow {
     def run_params = groovy.json.JsonOutput.toJson([
         workflow: 'align', genome_assembly: params.genome_assembly, samplesheet: params.samplesheet.toString(),
         fastq_source: params.fastq_source, runs: rows.size(), samples: nRuns.size(),
-        chunk_reads: params.chunk_reads, fastp_args: params.fastp_args, bwamem2_args: params.bwamem2_args,
+        chunk_reads: params.chunk_reads, fastp_cpus: params.fastp_cpus, fastp_args: params.fastp_args, bwamem2_args: params.bwamem2_args,
         window_size: params.window_size, depth_mapq: params.depth_mapq, genes_bed: genesBed.exists(),
         profile: workflow.profile, nextflow_version: nextflow.version.toString(), run_name: workflow.runName,
         commit: workflow.commitId ?: gitCommit(), session: workflow.sessionId.toString(), stub: workflow.stubRun,

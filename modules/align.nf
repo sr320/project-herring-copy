@@ -29,7 +29,8 @@ def fastpSplit(meta, maxThreads, chunkReads) {
     return [threads: best[0], reads: Math.max(250L, perFile + slack)]
 }
 
-// meta: sample_id, bioproject, run, layout, md5 (list), n_runs, read_count
+// meta: sample_id, bioproject, run, layout, md5 (list), n_runs, read_count,
+// fastp_threads, fastp_split_reads (fastpSplit, set when the sheet is read)
 process FASTP {
     tag "${meta.sample_id} ${meta.run}"
     label 'process_medium'
@@ -52,7 +53,7 @@ process FASTP {
     }.join('\n')
     def io = paired ? "-i ${r[0]} -I ${r[1]} -o chunks/${meta.run}_1.fastq.gz -O chunks/${meta.run}_2.fastq.gz --detect_adapter_for_pe"
                     : "-i ${r[0]} -o chunks/${meta.run}.fastq.gz"
-    def split = fastpSplit(meta, task.cpus as int, params.chunk_reads as long)
+    def split = [threads: meta.fastp_threads, reads: meta.fastp_split_reads]
     """
     # The copy staged from gannet must be the one the mirror verified.
     ${md5check}
