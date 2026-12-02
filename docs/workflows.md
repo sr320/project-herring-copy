@@ -56,7 +56,7 @@ Outputs follow gannet's layout, so step 5 is a straight copy:
 
 ```
 alignments/<BIOPROJECT>/<sample>/<sample>.<ASSEMBLY>.cram(.crai)
-alignments/<BIOPROJECT>/<sample>/qc/  <run>.fastp.json, <sample>.markdup.txt, .stats.txt, .flagstat.txt
+alignments/<BIOPROJECT>/<sample>/qc/  <run>.fastp.json, <sample>.<ASSEMBLY>.markdup.txt, .stats.txt, .flagstat.txt
 depth/<BIOPROJECT>/<sample>/<sample>.<ASSEMBLY>.w1000.q{0,20}.regions.bed.gz, .genes.q{0,20}.regions.bed.gz
 runs/<run name>/run_manifest.json, samplesheet.tsv
 ```

@@ -125,13 +125,13 @@ process MERGE_MARKDUP {
 
     output:
     tuple val(meta), path("${meta.sample_id}.${params.genome_assembly}.cram"), path("${meta.sample_id}.${params.genome_assembly}.cram.crai"), emit: cram
-    path "${meta.sample_id}.markdup.txt", emit: stats
+    path "${meta.sample_id}.${params.genome_assembly}.markdup.txt", emit: stats
 
     script:
     def out = "${meta.sample_id}.${params.genome_assembly}.cram"
     """
     samtools merge -c -p -@ ${task.cpus} -u -o - ${bams} \\
-        | samtools markdup -@ ${task.cpus} -T tmp_markdup -f ${meta.sample_id}.markdup.txt \\
+        | samtools markdup -@ ${task.cpus} -T tmp_markdup -f ${meta.sample_id}.${params.genome_assembly}.markdup.txt \\
             --output-fmt cram,version=3.0 --reference ${fasta} - ${out}
     samtools index -@ ${task.cpus} ${out}
     """
@@ -139,7 +139,7 @@ process MERGE_MARKDUP {
     stub:
     """
     touch ${meta.sample_id}.${params.genome_assembly}.cram ${meta.sample_id}.${params.genome_assembly}.cram.crai
-    printf 'COMMAND: stub\\nREAD: 0\\nDUPLICATE TOTAL: 0\\n' > ${meta.sample_id}.markdup.txt
+    printf 'COMMAND: stub\\nREAD: 0\\nDUPLICATE TOTAL: 0\\n' > ${meta.sample_id}.${params.genome_assembly}.markdup.txt
     """
 }
 
@@ -156,17 +156,17 @@ process SAMPLE_STATS {
     path fai
 
     output:
-    tuple val(meta), path("${meta.sample_id}.stats.txt"), path("${meta.sample_id}.flagstat.txt"), emit: stats
+    tuple val(meta), path("${meta.sample_id}.${params.genome_assembly}.stats.txt"), path("${meta.sample_id}.${params.genome_assembly}.flagstat.txt"), emit: stats
 
     script:
     """
-    samtools stats -@ ${task.cpus} --reference ${fasta} ${cram} > ${meta.sample_id}.stats.txt
-    samtools flagstat -@ ${task.cpus} ${cram} > ${meta.sample_id}.flagstat.txt
+    samtools stats -@ ${task.cpus} --reference ${fasta} ${cram} > ${meta.sample_id}.${params.genome_assembly}.stats.txt
+    samtools flagstat -@ ${task.cpus} ${cram} > ${meta.sample_id}.${params.genome_assembly}.flagstat.txt
     """
 
     stub:
     """
-    touch ${meta.sample_id}.stats.txt ${meta.sample_id}.flagstat.txt
+    touch ${meta.sample_id}.${params.genome_assembly}.stats.txt ${meta.sample_id}.${params.genome_assembly}.flagstat.txt
     """
 }
 
