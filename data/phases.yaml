@@ -9,7 +9,7 @@ phases:
   - id: 0b
     title: Mirror to gannet
     status: in_progress
-    note: Nightly cron on raven since 2026-11-26. By 2026-12-02, 4.6 TB of 6.7 TB on gannet (3,022 of 3,492 files); 6 of 13 BioProjects complete, including PRJNA642736, PRJNA1137584 and both Pacific series (PRJNA972458, PRJNA1356517). PRJEB25669 under way. All from NCBI so far.
+    note: Nightly cron on raven since 2026-11-26. By 2026-12-03, 4.9 TB of 6.7 TB on gannet (3,234 of 3,492 files); 7 of 13 BioProjects complete, PRJEB25669 now among them. PRJNA338612 under way (4 of 66 files); the five smaller projects still to come. All from NCBI so far.
   - id: "1"
     title: Pilot
     status: done
@@ -21,7 +21,7 @@ phases:
   - id: "3"
     title: Scale-out
     status: in_progress
-    note: One BioProject batch at a time. Started on raven 2026-12-02 with the remaining 108 PRJNA1356517 fish (capped at 24 CPUs beside the mirror); PRJNA972458 next. Hyak ckpt-all for the larger batches once set up.
+    note: One BioProject batch at a time. Started on raven 2026-12-02 with the remaining 108 PRJNA1356517 fish (capped at 24 CPUs beside the mirror); by 2026-12-03, 88 aligned and merged, the rest in progress, no failures. PRJNA972458 next. Hyak ckpt-all for the larger batches once set up; nothing for this project has run on klone yet.
   - id: "4"
     title: CNV catalogue
     status: not_started
