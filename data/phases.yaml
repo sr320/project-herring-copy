@@ -21,7 +21,7 @@ phases:
   - id: "3"
     title: Scale-out
     status: in_progress
-    note: One BioProject batch at a time. Started on raven 2026-12-02 with the remaining 108 PRJNA1356517 fish (capped at 24 CPUs beside the mirror); by 2026-12-03, 88 aligned and merged, the rest in progress, no failures. PRJNA972458 next. Hyak ckpt-all for the larger batches once set up; nothing for this project has run on klone yet.
+    note: One BioProject batch at a time. Started on raven 2026-12-02 with the remaining 108 PRJNA1356517 fish (capped at 24 CPUs beside the mirror); by 2026-12-03, 88 aligned and merged, the rest in progress, no failures. PRJNA972458 is the first klone batch, submitted 2026-12-03 with bin/klone/, covering the 880 fish not in the pilot, in four batches of 220, aligned to both assemblies on ckpt-all. Staging from gannet runs at ~97 MB/s (about 3 h for 1 TB); each batch then uploads to gannet and starts the next.
   - id: "4"
     title: CNV catalogue
     status: not_started
