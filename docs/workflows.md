@@ -182,9 +182,35 @@ The same commands with `-profile klone`, after `bin/pull-images.sh klone`. As in
 - Work and caches are on `/gscratch/srlab`.
 - fastp, bwa-mem2 and markdup use the node's `/scr`.
 
-Klone reads gannet over HTTPS without a key. Uploading results needs one.
-Run the pilot on raven before the first klone batch, to measure cost per
-sample (PLAN.md phase 1).
+Klone reads gannet over HTTPS without a key. Uploading results needs one
+(`~/.ssh/klone_to_gannet`, which also reads gannet over SSH).
+
+### A BioProject batch on klone
+
+Two batch scripts in `bin/klone/` run a whole BioProject unattended. Everything
+lives under `/gscratch/srlab/$USER/herring` (`$HERRING_KLONE`): `reference/`,
+`raw/`, `samplesheets/`, `work/`, `results/`, `logs/` and the image cache. The
+repo checkout is `/gscratch/srlab/$USER/github/project-herring-copy`, not
+the home directory, which is nearly full. Nextflow and Java come from the
+`whale` conda environment.
+
+1. Split the sample sheet into batches small enough that a batch's work
+   directory fits the lab fileset's free space (about 220 fish at ~2x), and put
+   them at `$HERRING_KLONE/samplesheets/<BIOPROJECT>-b<N>.tsv`. Leave out fish
+   already aligned.
+2. From the checkout, `sbatch --export=ALL,BIOPROJECT=<BP>,NBATCH=<N> bin/klone/stage.sbatch`.
+   It copies both reference bundles and `raw/<BP>/` from gannet with rsync,
+   pulls the images, checks that every FASTQ in the sheets is there, and
+   submits batch 1.
+3. `bin/klone/align.sbatch` aligns a batch to Ch_v3.1 and then to the
+   Kotzebue Sound assembly (`ASSEMBLIES` to change that), clears each work
+   directory after a clean run, uploads `alignments/`, `depth/` and `runs/` to
+   gannet, and submits the next batch. If a run fails it stops and keeps
+   the work directory; resubmit the same `sbatch` line to resume.
+
+Head jobs run on `compute` (account `coenv`); tasks go to `ckpt-all`. Logs,
+traces and reports are in `$HERRING_KLONE/logs`. The staged FASTQ stays until
+you remove it (`rm -r $HERRING_KLONE/raw/<BP>` once every batch is on gannet).
 
 ## Testing
 
