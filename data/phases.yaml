@@ -21,7 +21,7 @@ phases:
   - id: "3"
     title: Scale-out
     status: in_progress
-    note: One BioProject batch at a time. PRJNA1356517 done on raven 2026-12-03 (all 108 remaining fish, no failures), with copy number and upload to gannet checksum-verified. PRJNA972458 runs on klone ckpt-all with bin/klone/, covering the 880 fish not in the pilot in four batches of 220, each aligned to both assemblies. Batch 1 done and on gannet 2026-12-03; batch 2 done on Ch_v3.1 and half through Kotzebue Sound (110 of 220 fish) by the morning of 2026-12-04. About 4-8 h per assembly per batch; preempted tasks retry cleanly.
+    note: One BioProject batch at a time. PRJNA1356517 done on raven 2026-12-03 (all 108 remaining fish, no failures), with copy number and upload to gannet checksum-verified. PRJNA972458 runs on klone ckpt-all with bin/klone/, covering the 880 fish not in the pilot in four batches of 220, each aligned to both assemblies. Batch 1 done and on gannet 2026-12-03, batch 2 on 2026-12-04; batches 3 and 4 to go. About 4-8 h per assembly per batch; preempted tasks retry cleanly. Copy number for all 452 PRJNA972458 fish so far (pilot plus batches 1-2) ran on raven 2026-12-04 in about 30 min, both assemblies, and is on gannet. Median 1.3x (0.4-2.8x), genome median copy number 1.89, 72 % of BUSCO genes at 2 copies on Ch_v3.1 (5th percentile 64 %, 8 fish below 60 %), as in the pilot.
   - id: "4"
     title: CNV catalogue
     status: not_started
