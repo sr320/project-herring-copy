@@ -135,6 +135,16 @@
     font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,0.12); display: none;
   }
   .tip b { display: block; margin-bottom: 2px; }
+  .scatter svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .scatter .grid { stroke: var(--border); stroke-width: 1; }
+  .scatter .axis { fill: var(--text-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .scatter .title { fill: var(--text-secondary); font-size: 13px; }
+  .scatter circle { stroke: var(--surface-1); stroke-width: 1; fill-opacity: 0.85; }
+  .scatter circle.Atlantic { fill: var(--series-1); }
+  .scatter circle.Pacific { fill: var(--series-2); }
+  .scatter circle.hover { stroke: var(--text-primary); stroke-width: 2; fill-opacity: 1; }
+  .files a { margin-right: 8px; font-size: 13px; }
+  .gap { font-size: 12px; color: var(--text-muted); }
   footer { margin-top: 40px; font-size: 13px; color: var(--text-muted); }
 </style>
 </head>
@@ -170,6 +180,23 @@
         <tbody></tbody>
       </table>
     </div>
+  </section>
+
+  <section aria-labelledby="h-results">
+    <h2 id="h-results">Copy number results</h2>
+    <p class="lede" id="results-lede">Read from <code>copynumber/</code> and <code>depth/</code> on gannet. One row per BioProject and assembly.</p>
+    <div class="card scroll">
+      <table id="results">
+        <thead>
+          <tr>
+            <th>BioProject</th><th>Assembly</th><th class="num">Aligned</th><th class="num">With copy number</th>
+            <th class="num">Median depth</th><th class="num">Genome CN</th><th class="num">BUSCO at CN 2</th><th>Files</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="card chart scatter" id="scatter" style="margin-top:12px"></div>
   </section>
 
   <section aria-labelledby="h-time">
@@ -215,6 +242,7 @@
   const warns = [];
   if (!data.ena_available) warns.push("ENA could not be read for every project; some FASTQ sizes are missing.");
   if (!data.mirror_available) warns.push("The gannet mirror could not be read; the On gannet column is empty.");
+  if (!data.results_available) warns.push("Results on gannet could not be read; the copy number section is empty.");
   if (warns.length) { $("warn").hidden = false; $("warn").textContent = warns.join(" "); }
 
   // --- Tiles
@@ -225,6 +253,8 @@
     { label: "BioProjects", value: fmt(t.projects), sub: `${fmt(t.runs)} runs · ${fmt(sp.Atlantic)} Atlantic, ${fmt(sp.Pacific)} Pacific` },
     { label: "FASTQ to mirror", value: `${fmt(t.gb_planned / 1000, 1)} TB`, sub: `${fmt(t.files_planned)} files${t.planned_complete ? "" : " (incomplete)"}` },
     { label: "On gannet", value: `${fmt(pct, pct && pct < 10 ? 1 : 0)}%`, sub: `${fmt(t.mirrored_gb, 1)} GB · ${fmt(t.projects_complete)} of ${fmt(t.projects)} projects complete` },
+    { label: "Copy number", value: data.results ? fmt(data.results.with_copy_number) : "—",
+      sub: data.results ? `samples from ${fmt(data.results.bioprojects)} BioProjects · ${fmt(data.results.aligned)} aligned` : "results unreadable" },
     { label: "Countries sampled", value: fmt(t.countries), sub: "as deposited; some runs have none" },
     { label: "Phases done", value: `${fmt(t.phases_done)} of ${fmt(data.phases.length)}`, sub: current.length ? `now: ${esc(current.join(", "))}` : "" },
   ];
@@ -326,7 +356,66 @@
     });
   });
 
-  $("links").innerHTML = ` <a href="${esc(data.repo_url)}">Repository</a> · <a href="${esc(data.repo_url)}/blob/main/PLAN.md">Plan</a> · <a href="${esc(data.repo_url)}/blob/main/docs/fastq_mirror.md">Mirror how-to</a>`;
+  // --- Copy number results
+  const rs = data.results;
+  const rbody = $("results").querySelector("tbody");
+  if (!rs || !rs.cohorts.length) {
+    rbody.innerHTML = `<tr><td colspan="8" class="muted">${rs ? "No copy number results on gannet yet." : "Results on gannet could not be read."}</td></tr>`;
+  } else {
+    $("results-lede").innerHTML = `Read from <code>copynumber/</code> and <code>depth/</code> on gannet, MAPQ ≥ 20 tier. One row per BioProject and assembly; medians over samples. ` +
+      `<em>Genome CN</em> is the median copy number of passing 1 kb windows (≈ 2 if the BUSCO baseline is sound); <em>BUSCO at CN 2</em> is the share of single-copy BUSCO genes called between 1.5 and 2.5 (lowest sample in grey).`;
+    const species = (c) => c.species ? `<span class="sw ${esc(c.species)}" aria-hidden="true"></span>` : "";
+    rbody.innerHTML = rs.cohorts.map((c, i) => {
+      const first = i === 0 || rs.cohorts[i - 1].bioproject !== c.bioproject;
+      const gap = c.aligned != null && c.n < c.aligned ? `<div class="gap">${fmt(c.aligned - c.n)} aligned, not yet run</div>` : "";
+      const files = [`<a href="${esc(c.qc_url)}">QC</a>`, ...Object.entries(c.matrix_urls).map(([t, u]) => `<a href="${esc(u)}" title="gene × sample copy number, ${esc(t)}">genes ${esc(t)}</a>`)].join("");
+      return `<tr>
+        <td>${first ? `<span class="sp">${species(c)}<span class="acc">${esc(c.bioproject)}</span></span>` : ""}</td>
+        <td>${esc(c.assembly)}${c.default_assembly ? "" : ` <span class="muted">(Pacific)</span>`}</td>
+        <td class="num">${first ? fmt(c.aligned) : ""}</td>
+        <td class="num">${fmt(c.n)}${gap}</td>
+        <td class="num">${fmt(c.median_depth, 1)}×</td>
+        <td class="num">${fmt(c.median_genome_cn, 2)}</td>
+        <td class="num">${fmt(100 * c.median_busco_frac, 0)}% <span class="muted">(${fmt(100 * c.min_busco_frac, 0)}%)</span></td>
+        <td class="files">${files}</td></tr>`;
+    }).join("");
+
+    // Scatter: every sample on the default assembly, depth (log) against BUSCO at CN 2.
+    const pts = rs.cohorts.filter((c) => c.default_assembly).flatMap((c) =>
+      c.samples.filter((s) => s.depth > 0 && s.busco_frac != null).map((s) => ({ ...s, bp: c.bioproject, species: c.species || "Atlantic" })));
+    const SW = 1040, SH = 300, SL = 52, SR = 12, ST = 12, SB = 44;
+    const dmin = Math.min(...pts.map((p) => p.depth)), dmax = Math.max(...pts.map((p) => p.depth));
+    const lx0 = Math.floor(Math.log10(Math.max(0.1, dmin)) * 2) / 2, lx1 = Math.ceil(Math.log10(dmax) * 2) / 2;
+    const sx = (d) => SL + (SW - SL - SR) * (Math.log10(d) - lx0) / (lx1 - lx0);
+    const y0 = Math.floor(Math.min(...pts.map((p) => p.busco_frac)) * 10) / 10;
+    const sy = (v) => ST + (SH - ST - SB) * (1 - (v - y0) / (1 - y0));
+    let g = "";
+    for (let v = y0; v <= 1.0001; v += 0.1) {
+      g += `<line class="grid" x1="${SL}" x2="${SW - SR}" y1="${sy(v)}" y2="${sy(v)}"/><text class="axis" x="${SL - 6}" y="${sy(v) + 4}" text-anchor="end">${fmt(100 * v)}%</text>`;
+    }
+    for (const d of [0.5, 1, 2, 5, 10, 20, 50, 100]) {
+      if (Math.log10(d) < lx0 - 1e-9 || Math.log10(d) > lx1 + 1e-9) continue;
+      g += `<line class="grid" x1="${sx(d)}" x2="${sx(d)}" y1="${ST}" y2="${SH - SB}"/><text class="axis" x="${sx(d)}" y="${SH - SB + 18}" text-anchor="middle">${d}×</text>`;
+    }
+    g += `<text class="title" x="${(SL + SW - SR) / 2}" y="${SH - 4}" text-anchor="middle">median depth of passing windows (log scale)</text>`;
+    const dots = pts.map((p, i) => `<circle class="${esc(p.species)}" data-i="${i}" cx="${sx(p.depth)}" cy="${sy(p.busco_frac)}" r="4.5"/>`).join("");
+    const sps = [...new Set(pts.map((p) => p.species))];
+    $("scatter").innerHTML = `<div class="panel"><h3>Does copy number hold up at low depth?</h3>
+      <div class="sub">Each dot is one fish aligned to ${esc(rs.default_assembly)}: share of single-copy BUSCO genes called at copy number 2 against depth. ${fmt(pts.length)} samples.</div>
+      <ul class="legend">${sps.map((s) => `<li><span class="sw ${esc(s)}" aria-hidden="true"></span>${esc(s)}</li>`).join("")}</ul>
+      <svg viewBox="0 0 ${SW} ${SH}" role="img" aria-label="BUSCO genes at copy number 2 against sequencing depth, per sample">${g}${dots}</svg></div>`;
+    $("scatter").querySelectorAll("circle").forEach((el) => {
+      const p = pts[+el.dataset.i];
+      el.addEventListener("mousemove", (e) => {
+        el.classList.add("hover");
+        tip.innerHTML = `<b>${esc(p.sample)}</b>${esc(p.bp)} · ${esc(p.species)}<br>${fmt(p.depth, 1)}× · BUSCO at CN 2: ${fmt(100 * p.busco_frac, 1)}%<br>genome CN ${fmt(p.genome_cn, 2)}`;
+        place(e.clientX, e.clientY);
+      });
+      el.addEventListener("mouseleave", () => { el.classList.remove("hover"); tip.style.display = "none"; });
+    });
+  }
+
+  $("links").innerHTML = ` <a href="${esc(data.repo_url)}">Repository</a> · <a href="${esc(data.repo_url)}/blob/main/PLAN.md">Plan</a> · <a href="${esc(data.repo_url)}/blob/main/docs/fastq_mirror.md">Mirror how-to</a> · <a href="${esc(data.repo_url)}/blob/main/docs/copynumber.md">Copy number method</a>`;
 })();
 </script>
 </body>

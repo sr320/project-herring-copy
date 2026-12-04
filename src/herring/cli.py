@@ -272,12 +272,13 @@ def copynumber_cmd(bioproject, assembly, results, reference_dir, samples, min_ma
 @click.option("--out", default=None, type=click.Path(dir_okay=False), help="Default: site/data.json.")
 @click.option("--no-ena", is_flag=True, help="Do not ask ENA for each project's FASTQ sizes.")
 @click.option("--no-mirror", is_flag=True, help="Do not read the gannet mirror ledgers.")
+@click.option("--no-results", is_flag=True, help="Do not read alignment and copy number results on gannet.")
 @click.option("--remote", default="origin", show_default=True)
-def build_dashboard_cmd(out, no_ena, no_mirror, remote):
+def build_dashboard_cmd(out, no_ena, no_mirror, no_results, remote):
     """Write site/data.json for the GitHub Pages dashboard (site/index.html)."""
     import urllib.error
 
-    from herring.dashboard import build, write
+    from herring.dashboard import build, read_results, write
     from herring.ena import ENAError
     from herring.mirror import (
         LEDGER_NAME,
@@ -320,11 +321,19 @@ def build_dashboard_cmd(out, no_ena, no_mirror, remote):
                 ledgers = None
                 break
 
-    data = build(repo, wanted=wanted, ledgers=ledgers, repo_url=_repo_url(repo, remote), url_base=base)
+    results = None
+    if base and not no_results:
+        results = read_results(base, accs, get_text)
+        if results is None:
+            click.echo(click.style("gannet results unreadable", fg="yellow"), err=True)
+
+    data = build(repo, wanted=wanted, ledgers=ledgers, repo_url=_repo_url(repo, remote), url_base=base,
+                 results=results)
     path = write(data, Path(out) if out else repo / "site" / "data.json")
     t = data["totals"]
     click.echo(f"Wrote {path}: {t['projects']} projects, {t['runs']} runs, {t['gb_planned']} GB planned, "
-               f"{t['mirrored_gb']} GB on gannet ({t['projects_complete']} complete)")
+               f"{t['mirrored_gb']} GB on gannet ({t['projects_complete']} complete)"
+               + (f", {data['results']['with_copy_number']} samples with copy number" if data["results"] else ""))
 
 
 def _repo_url(repo: Path, remote: str) -> str:

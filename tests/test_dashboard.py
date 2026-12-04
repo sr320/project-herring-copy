@@ -112,7 +112,65 @@ def test_sampling_through_time_fills_years_and_sets_aside_early_dates(repo):
 def test_cli_offline(repo, tmp_path, monkeypatch):
     monkeypatch.setenv("HERRING_REPO", str(repo))
     out = tmp_path / "site" / "data.json"
-    res = CliRunner().invoke(main, ["build-dashboard", "--no-ena", "--no-mirror", "--out", str(out)])
+    res = CliRunner().invoke(main, ["build-dashboard", "--no-ena", "--no-mirror", "--no-results", "--out", str(out)])
     assert res.exit_code == 0, res.output
     data = json.loads(out.read_text())
     assert data["totals"]["projects"] == 2 and not data["mirror_available"]
+
+
+QC = ("sample\ttier\tmedian_depth_pass\tbusco_baseline_depth\tgenome_median_cn\tgenome_cn_mad\tbusco_genes\t"
+      "busco_cn_mad\tbusco_frac_cn_1.5_2.5\twindows_pass\n"
+      "S1\tq0\t30\t31\t1.9\t0.2\t1737\t0.13\t0.96\t430035\n"
+      "S1\tq20\t29\t30\t1.92\t0.2\t1737\t0.13\t0.95\t430035\n"
+      "S2\tq20\t2\t2.1\t1.95\t0.3\t1737\t0.2\t0.70\t430035\n")
+
+
+def _index(*names):
+    return "<a href=\"?C=N;O=D\">Name</a><a href=\"/v1_web/\">Parent</a>" + "".join(f'<a href="{n}">{n}</a>' for n in names)
+
+
+def test_read_results_counts_aligned_and_parses_qc():
+    import urllib.error
+
+    from herring.dashboard import read_results
+    base = "https://h/p"
+    pages = {
+        f"{base}/depth/PRJA/": _index("S1/", "S2/", "S3/"),
+        f"{base}/copynumber/PRJA/": _index("S1/", "PRJA.GCF_040183275.1.cn_qc.tsv",
+                                           "PRJA.GCF_040183275.1.genes.q20.cn.tsv.gz", "PRJA.GCA_056790095.1.cn_qc.tsv"),
+        f"{base}/copynumber/PRJA/PRJA.GCF_040183275.1.cn_qc.tsv": QC,
+        f"{base}/copynumber/PRJA/PRJA.GCA_056790095.1.cn_qc.tsv": QC,
+    }
+
+    def get(url):
+        if url not in pages:
+            raise urllib.error.HTTPError(url, 404, "nf", {}, None)
+        return pages[url]
+
+    res = read_results(base + "/", ["PRJA", "PRJB"], get)
+    assert res["aligned"] == {"PRJA": 3, "PRJB": 0}
+    gcf = next(c for c in res["cohorts"] if c["assembly_accession"] == "GCF_040183275.1")
+    assert [s["sample"] for s in gcf["samples"]] == ["S1", "S2"]          # q20 tier only
+    assert gcf["matrix_urls"] == {"q20": f"{base}/copynumber/PRJA/PRJA.GCF_040183275.1.genes.q20.cn.tsv.gz"}
+
+    def down(url):
+        raise urllib.error.URLError("unreachable")
+    assert read_results(base, ["PRJA"], down) is None
+
+
+def test_results_summary_in_build(repo):
+    (repo / "data" / "reference").mkdir()
+    shutil.copy(REPO_ROOT / "data" / "reference" / "genome_assemblies.yaml", repo / "data" / "reference")
+    from herring.dashboard import cohort_qc
+    results = {"aligned": {"PRJA": 3},
+               "cohorts": [{"bioproject": "PRJA", "assembly_accession": a, "samples": cohort_qc(QC),
+                            "qc_url": "q", "matrix_urls": {}} for a in ("GCA_056790095.1", "GCF_040183275.1")]}
+    data = build(repo, wanted={"PRJA": None, "PRJB": None}, ledgers=None, repo_url="u", url_base=None,
+                 results=results, now=NOW)
+    r = data["results"]
+    assert data["results_available"] and r["default_assembly"] == "Ch_v3.1"
+    assert [c["assembly"] for c in r["cohorts"]] == ["Ch_v3.1", "Clupal_KotzSound"]   # default first
+    c = r["cohorts"][0]
+    assert c["n"] == 2 and c["aligned"] == 3 and c["species"] == "Atlantic"
+    assert c["median_depth"] == 15.5 and c["min_busco_frac"] == 0.7
+    assert r["with_copy_number"] == 2 and r["aligned"] == 3
