@@ -100,11 +100,16 @@ The deepest runs are ~43 Gb of bases; `--tmp` needs roughly 3–4 times the
 
 ```cron
 # 20:00 every night: up to 500 GB, 3 runs at a time
-0 20 * * * cd $HOME/project-herring-copy && HERRING_SRATOOLKIT=/home/shared/sratoolkit.3.0.2-ubuntu64 HERRING_PIGZ=/home/shared/pigz-2.8/bin/pigz HERRING_MIRROR_STAGING=/home/shared/8TB_HDD_03/$USER/herring/mirror-staging .venv/bin/herring mirror-fastq --jobs 3 --threads 4 --tmp /home/shared/16TB_HDD_01/$USER/herring/mirror-tmp --max-gb 500 >> $HOME/herring-mirror.log 2>&1
+0 20 * * * cd $HOME/project-herring-copy && HERRING_SRATOOLKIT=/home/shared/sratoolkit.3.0.2-ubuntu64 HERRING_PIGZ=/home/shared/pigz-2.8/bin/pigz HERRING_MIRROR_STAGING=/home/shared/8TB_HDD_03/$USER/herring/mirror-staging .venv/bin/herring mirror-fastq --jobs 3 --threads 12 --tmp /home/shared/16TB_HDD_01/$USER/herring/mirror-tmp --max-gb 500 >> $HOME/herring-mirror.log 2>&1
 ```
 
 At 500 GB a night the whole set takes about two weeks. A second copy started
 while one is running exits at once, and the exit code is 1 when any run failed.
+
+pigz gets `--threads` split between a run's mates, so `--threads 4` is 2
+threads per file. That left a 40 GB PRJNA338612 run compressing for over 7 h
+on a busy raven, so the raven cron line uses `--threads 12` (6 per file) since
+2026-12-04.
 
 | Option | Meaning |
 |---|---|

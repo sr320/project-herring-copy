@@ -9,7 +9,7 @@ phases:
   - id: 0b
     title: Mirror to gannet
     status: in_progress
-    note: Nightly cron on raven since 2026-11-26. By 2026-12-04, 4.9 TB of 6.7 TB on gannet (3,236 of 3,492 files); 7 of 13 BioProjects complete. PRJNA338612 under way (6 of 66 files) and slow, since each run is about 40 GB to compress; the five smaller projects still to come. All from NCBI so far.
+    note: Nightly cron on raven since 2026-11-26. By 2026-12-04, 4.9 TB of 6.7 TB on gannet (3,236 of 3,492 files); 7 of 13 BioProjects complete. Paused 2026-12-03 evening to give red-whale the staging disk, resumed 2026-12-04 with three times the compression threads. PRJNA338612 (6 of 66 files) is next, then the five smaller projects. All from NCBI so far.
   - id: "1"
     title: Pilot
     status: done
