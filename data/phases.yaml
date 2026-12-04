@@ -9,7 +9,7 @@ phases:
   - id: 0b
     title: Mirror to gannet
     status: in_progress
-    note: Nightly cron on raven since 2026-11-26. By 2026-12-04, 4.9 TB of 6.7 TB on gannet (3,236 of 3,492 files); 7 of 13 BioProjects complete. Paused 2026-12-03 evening to give red-whale the staging disk, resumed 2026-12-04 with three times the compression threads. PRJNA338612 (6 of 66 files) is next, then the five smaller projects. All from NCBI so far.
+    note: Nightly cron on raven since 2026-11-26. By 2026-12-04, 4.9 TB of 6.7 TB on gannet (3,236 of 3,492 files); 7 of 13 BioProjects complete. Paused 2026-12-03 evening to give red-whale the staging disk, resumed 2026-12-04 with three times the compression threads; the 06:00 run is on PRJNA338612 (6 of 66 files), then the five smaller projects follow. All from NCBI so far.
   - id: "1"
     title: Pilot
     status: done
@@ -21,7 +21,7 @@ phases:
   - id: "3"
     title: Scale-out
     status: in_progress
-    note: One BioProject batch at a time. PRJNA1356517 done on raven 2026-12-03 (all 108 remaining fish, no failures), with copy number and upload to gannet checksum-verified. PRJNA972458 runs on klone ckpt-all with bin/klone/, covering the 880 fish not in the pilot in four batches of 220, each aligned to both assemblies. Batch 1 done and on gannet 2026-12-03; batch 2 done on Ch_v3.1 and a third through Kotzebue Sound by 2026-12-04. About 4-8 h per assembly per batch; preempted tasks retry cleanly.
+    note: One BioProject batch at a time. PRJNA1356517 done on raven 2026-12-03 (all 108 remaining fish, no failures), with copy number and upload to gannet checksum-verified. PRJNA972458 runs on klone ckpt-all with bin/klone/, covering the 880 fish not in the pilot in four batches of 220, each aligned to both assemblies. Batch 1 done and on gannet 2026-12-03; batch 2 done on Ch_v3.1 and half through Kotzebue Sound (110 of 220 fish) by the morning of 2026-12-04. About 4-8 h per assembly per batch; preempted tasks retry cleanly.
   - id: "4"
     title: CNV catalogue
     status: not_started
