@@ -97,7 +97,22 @@ def main() -> None:
             m1 = write_fastq(r1, raw / f"{run}.fastq.gz")
             rows.append(f"{sample}\tSAM{sample}\tPRJTEST\t{run}\tSINGLE\t{run}.fastq.gz\t\t{m1}\t\t{len(r1)}")
     (OUT / "fixtures" / "samplesheet.tsv").write_text("\n".join(rows) + "\n")
-    print(f"Wrote test bundle {bundle} and {len(runs)} runs under {raw}")
+
+    # Phase 2 validation (docs/validation.md): two "haplotype assemblies" per
+    # fish, F1 = sample S1 and F2 = sample S2, F2's hap2 carrying the duplication.
+    hapdir = OUT / "fixtures" / "truthset"
+    hapdir.mkdir(parents=True, exist_ok=True)
+    vrows = ["fish\tbiosample\tillumina\tsample_id\thap1\thap2"]
+    for fish, sample, haps in (("F1", "S1", [ref, ref]), ("F2", "S2", [ref, dup])):
+        paths = []
+        for i, h in enumerate(haps, 1):
+            path = hapdir / f"{fish}.hap{i}.fna.gz"
+            with gzip.open(path, "wt") as fh:
+                fh.write("".join(f">{fish}_h{i}_{c}\n{seq}\n" for c, seq in h.items()))
+            paths.append(str(path))
+        vrows.append(f"{fish}\tSAM{sample}\ttrue\t{sample}\t{paths[0]}\t{paths[1]}")
+    (OUT / "fixtures" / "validation.tsv").write_text("\n".join(vrows) + "\n")
+    print(f"Wrote test bundle {bundle}, {len(runs)} runs under {raw} and 2 truth-set fish under {hapdir}")
 
 
 if __name__ == "__main__":

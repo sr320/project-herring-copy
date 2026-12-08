@@ -1,0 +1,29 @@
+# The CNV truth set (PLAN.md 3.5, phase 2): fish with haplotype-resolved
+# assemblies. Each fish has two contig-level haplotype assemblies (HiFi, from
+# PRJNA1023520's PacBio runs). The 12 with `illumina: true` also have Illumina
+# reads in PRJNA1023520, aligned 2026-11-30 at 22-32x; those are the ones the
+# short-read calls are scored against. NSSH2 and NSSH10 have no Illumina run.
+#
+# The plan expected 16 fish (32 assemblies); NCBI had 14 (28) on 2026-12-08.
+# Accessions, BioSamples and assembly names from NCBI Datasets, 2026-12-08.
+# BS5's second haplotype is named "BS15hap2" at NCBI; the BioSample says BS5.
+#
+# `herring fetch-truthset` downloads each assembly (MD5-checked) into
+# $HERRING_REFERENCE/truthset/<accession>/; workflows/truthset aligns them.
+version: "0.1.0"
+illumina_bioproject: PRJNA1023520
+fish:
+  - {fish: BS1,    biosample: SAMN37661209, origin: "Sweden: Baltic Sea",  illumina: true,  hap1: GCA_046334415.1, hap2: GCA_046334425.1}
+  - {fish: BS2,    biosample: SAMN37661210, origin: "Sweden: Baltic Sea",  illumina: true,  hap1: GCA_046334325.1, hap2: GCA_046334495.1}
+  - {fish: BS3,    biosample: SAMN37661211, origin: "Sweden: Baltic Sea",  illumina: true,  hap1: GCA_046334455.1, hap2: GCA_046334315.1}
+  - {fish: BS4,    biosample: SAMN37661212, origin: "Sweden: Baltic Sea",  illumina: true,  hap1: GCA_046334485.1, hap2: GCA_046334355.1}
+  - {fish: BS5,    biosample: SAMN37661213, origin: "Sweden: Baltic Sea",  illumina: true,  hap1: GCA_046334375.1, hap2: GCA_046334475.1}
+  - {fish: BS6,    biosample: SAMN37661214, origin: "Sweden: Baltic Sea",  illumina: true,  hap1: GCA_046334335.1, hap2: GCA_046334295.1}
+  - {fish: CS2,    biosample: SAMN37661203, origin: "Ireland: Celtic Sea", illumina: true,  hap1: GCA_046334805.1, hap2: GCA_046334765.1}
+  - {fish: CS4,    biosample: SAMN37661204, origin: "Ireland: Celtic Sea", illumina: true,  hap1: GCA_046334745.1, hap2: GCA_046334725.1}
+  - {fish: CS5,    biosample: SAMN37661205, origin: "Ireland: Celtic Sea", illumina: true,  hap1: GCA_046334735.1, hap2: GCA_046334715.1}
+  - {fish: CS7,    biosample: SAMN37661206, origin: "Ireland: Celtic Sea", illumina: true,  hap1: GCA_046334645.1, hap2: GCA_046334635.1}
+  - {fish: CS8,    biosample: SAMN37661207, origin: "Ireland: Celtic Sea", illumina: true,  hap1: GCA_046334665.1, hap2: GCA_046334615.1}
+  - {fish: CS10,   biosample: SAMN37661208, origin: "Ireland: Celtic Sea", illumina: true,  hap1: GCA_046334625.1, hap2: GCA_046334465.1}
+  - {fish: NSSH2,  biosample: SAMN37661215, origin: "Norway",              illumina: false, hap1: GCA_046334225.1, hap2: GCA_046334215.1}
+  - {fish: NSSH10, biosample: SAMN37661216, origin: "Norway",              illumina: false, hap1: GCA_046334275.1, hap2: GCA_046334255.1}

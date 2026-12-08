@@ -135,9 +135,10 @@ NCBI's AWS open-data bucket.
 
 ### 3.5 Validation
 
-- **Truth set:** call CNVs directly from the 16 fish with haplotype-resolved
-  assemblies, then compare with short-read calls from the same fish's Illumina
-  data (PRJNA1023520). Downsample those to 15x, 5x, 2x to get sensitivity and
+- **Truth set:** call CNVs directly from the fish with haplotype-resolved
+  assemblies (14 on NCBI, not 16; the 12 with Illumina reads are scored), then
+  compare with short-read calls from the same fish's Illumina data
+  (PRJNA1023520). Runbook: [docs/validation.md](docs/validation.md). Downsample those to 15x, 5x, 2x to get sensitivity and
   false discovery by event size at each depth tier. This sets the size thresholds
   used everywhere else.
 - **Positive controls:** the male-specific region should separate sexes by depth;
