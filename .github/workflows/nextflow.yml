@@ -1,7 +1,7 @@
 name: Nextflow
 
-# Stub runs of workflows/reference and workflows/align on the simulated test
-# fixtures: checks the DAG, channel logic and publish layout (docs/workflows.md).
+# Stub runs of every workflow on the simulated test fixtures: checks the DAG,
+# channel logic and publish layout (docs/workflows.md, docs/validation.md).
 on:
   push:
     branches: [main]
@@ -31,9 +31,25 @@ jobs:
       - run: python tests/fixtures/make_workflow_fixtures.py
       - run: nextflow run workflows/reference -profile test -stub
       - run: nextflow run workflows/align -profile test -stub
+      - run: nextflow run workflows/truthset -profile test -stub
+      - run: nextflow run workflows/downsample -profile test -stub
+      - run: nextflow run workflows/callers -profile test -stub
+      # truth copy number comes from `herring truthset-cn` (Python, real
+      # minimap2 output); the benchmark only needs the files to exist.
+      - name: Placeholder truth copy number
+        run: |
+          for f in F1 F2; do
+            printf 'chrom\tstart\tend\thap1\thap2\tcn\nchr1\t0\t1000\t1\t1\t2\n' \
+              | gzip > results/test/align/truthset/$f/$f.TEST.w1000.truth_cn.tsv.gz
+          done
+      - run: nextflow run workflows/benchmark -profile test -stub
       - name: Expected outputs
         run: |
           test -s results/test/reference/TEST/reference_workflow.json
           test -f results/test/align/alignments/PRJTEST/S1/S1.TEST.cram
           test -f results/test/align/depth/PRJTEST/S2/S2.TEST.genes.q20.regions.bed.gz
           ls results/test/align/runs/*/run_manifest.json
+          test -f results/test/align/truthset/F2/F2.svim_asm.GAIN.vcf.gz
+          test -f results/test/align/alignments/PRJTEST-ds5x/S1/S1.TEST.cram
+          test -f results/test/align/calls/PRJTEST-ds2x/S2/S2.merged.GAIN.vcf.gz
+          test -f results/test/align/validation/truvari/PRJTEST/F2/delly.GAIN/summary.json

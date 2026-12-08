@@ -268,6 +268,110 @@ def copynumber_cmd(bioproject, assembly, results, reference_dir, samples, min_ma
                f"{len(res['done']) + len(res['skipped'])} in the cohort files")
 
 
+# ---------------------------------------------------------------- phase 2 validation (docs/validation.md)
+
+@main.command("fetch-truthset")
+@click.option("--fish", "fish", multiple=True, help="Only this fish (repeatable; default: all in data/truthset.yaml).")
+@click.option("--dest", default=None, type=click.Path(file_okay=False),
+              help="Default: $HERRING_REFERENCE/truthset, else data/reference/truthset.")
+@click.option("--plan", "plan_only", is_flag=True, help="List the assemblies with NCBI MD5s; download nothing.")
+def fetch_truthset_cmd(fish, dest, plan_only):
+    """Download the truth set's haplotype assemblies from NCBI (MD5-checked)."""
+    from http.client import HTTPException
+
+    from herring.reference import ReferenceError
+    from herring.truthset import TruthSetError, fetch_truthset, plan_truthset
+
+    repo = _repo()
+    try:
+        if plan_only:
+            rows = plan_truthset(repo, list(fish) or None)
+            click.echo(_table(rows, ["fish", "haplotype", "accession", "illumina", "ncbi_md5"]))
+            return
+        manifest = fetch_truthset(repo, list(fish) or None, dest=Path(dest) if dest else None, log=click.echo)
+    except (TruthSetError, ReferenceError) as exc:
+        raise click.ClickException(str(exc)) from None
+    except (OSError, HTTPException) as exc:
+        raise click.ClickException(f"could not read from NCBI (retried): {exc}") from None
+    click.echo(f"\nWrote {manifest}")
+    click.echo("Next: herring validation-sheet --samplesheet samplesheets/PRJNA1023520.tsv")
+
+
+@main.command("validation-sheet")
+@click.option("--samplesheet", "samplesheets", multiple=True, required=True,
+              type=click.Path(exists=True, dir_okay=False),
+              help="Align sample sheet(s) holding the truth-set fish (repeatable).")
+@click.option("--out", default="samplesheets/validation.tsv", show_default=True, type=click.Path(dir_okay=False))
+@click.option("--dest", default=None, type=click.Path(file_okay=False),
+              help="Where fetch-truthset wrote truthset.tsv (default: $HERRING_REFERENCE/truthset).")
+def validation_sheet_cmd(samplesheets, out, dest):
+    """Pair each truth-set fish with its Illumina sample_id and haplotype files."""
+    from herring.truthset import TruthSetError, write_validation_sheet
+
+    try:
+        rows = write_validation_sheet(_repo(), [Path(x) for x in samplesheets], Path(out),
+                                      dest=Path(dest) if dest else None)
+    except TruthSetError as exc:
+        raise click.ClickException(str(exc)) from None
+    click.echo(_table(rows, ["fish", "illumina", "sample_id"]))
+    click.echo(f"\nWrote {out}")
+
+
+@main.command("truthset-cn")
+@click.option("--validation-sheet", "sheet", default="samplesheets/validation.tsv", show_default=True,
+              type=click.Path(exists=True, dir_okay=False))
+@click.option("--assembly", default=None, help="Reference the haplotypes were aligned to (default: Ch_v3.1).")
+@click.option("--results", default=None, type=click.Path(file_okay=False, exists=True),
+              help="Outdir holding truthset/ (default: $HERRING_RESULTS).")
+@click.option("--reference-dir", default=None, type=click.Path(file_okay=False, exists=True),
+              help="Reference bundle (default: $HERRING_REFERENCE/<ACCESSION>).")
+@click.option("--fish", "fish", multiple=True, help="Only this fish (repeatable).")
+@click.option("--force", is_flag=True, help="Redo fish already done.")
+def truthset_cn_cmd(sheet, assembly, results, reference_dir, fish, force):
+    """Diploid truth copy number per window and gene, from workflows/truthset's outputs."""
+    from herring.copynumber import CopyNumberError, default_results_dir
+    from herring.reference import ReferenceError, default_bundle_dir, resolve_assembly
+    from herring.truthset import TruthSetError, read_validation_sheet, run_truthset
+
+    repo = _repo()
+    try:
+        acc = resolve_assembly(repo, assembly)["ncbi_assembly_accession"]
+        ref = Path(reference_dir) if reference_dir else default_bundle_dir(repo, acc)
+        names = [r["fish"] for r in read_validation_sheet(Path(sheet)) if not fish or r["fish"] in fish]
+        run_truthset(Path(results) if results else default_results_dir(), acc, ref, names,
+                     force=force, log=click.echo)
+    except (TruthSetError, CopyNumberError, ReferenceError) as exc:
+        raise click.ClickException(str(exc)) from None
+
+
+@main.command("validate")
+@click.option("--validation-sheet", "sheet", default="samplesheets/validation.tsv", show_default=True,
+              type=click.Path(exists=True, dir_okay=False))
+@click.option("--assembly", default=None, help="Default: Ch_v3.1.")
+@click.option("--results", default=None, type=click.Path(file_okay=False, exists=True),
+              help="Default: $HERRING_RESULTS.")
+@click.option("--bioproject", default="PRJNA1023520", show_default=True, help="The truth set's Illumina BioProject.")
+@click.option("--depths", default="15,5,2", show_default=True, help="Downsampled depths to score.")
+def validate_cmd(sheet, assembly, results, bioproject, depths):
+    """Score copy number and SV calls at each depth against the truth set; set thresholds."""
+    from herring.copynumber import CopyNumberError, default_results_dir
+    from herring.reference import ReferenceError, resolve_assembly
+    from herring.truthset import TruthSetError, read_validation_sheet
+    from herring.validate import ValidateError, run_validate
+
+    repo = _repo()
+    try:
+        acc = resolve_assembly(repo, assembly)["ncbi_assembly_accession"]
+        fish = {r["fish"]: r["sample_id"] for r in read_validation_sheet(Path(sheet))
+                if r["illumina"] == "true" and r["sample_id"]}
+        doc = run_validate(Path(results) if results else default_results_dir(), acc, fish, bioproject,
+                           [int(d) for d in depths.split(",") if d], log=click.echo)
+    except (TruthSetError, ValidateError, CopyNumberError, ReferenceError) as exc:
+        raise click.ClickException(str(exc)) from None
+    rows = [t for t in doc["thresholds"] if t["tier"] != "calls" or t["caller"] == "merged"]
+    click.echo(_table(rows, ["tier", "depth", "mapq", "caller", "class", "min_size"]))
+
+
 @main.command("build-dashboard")
 @click.option("--out", default=None, type=click.Path(dir_okay=False), help="Default: site/data.json.")
 @click.option("--no-ena", is_flag=True, help="Do not ask ENA for each project's FASTQ sizes.")
