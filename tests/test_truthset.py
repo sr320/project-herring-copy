@@ -14,6 +14,7 @@ from herring.truthset import (
     TruthSetError,
     contained,
     count_copies,
+    covered_fraction,
     fetch_truthset,
     load_truthset,
     read_validation_sheet,
@@ -82,7 +83,7 @@ def test_count_copies_filters_and_merges_loci(tmp_path):
         paf(w, 1000, 0, 1000, "h1", 300, 990, 1000),       # same locus (within 500 bp): not a new copy
         paf(w, 1000, 0, 1000, "h1", 50_000, 980, 1000),    # copy 2
         paf(w, 1000, 0, 1000, "h2", 100, 999, 1000),       # copy 3, other sequence
-        paf(w, 1000, 0, 500, "h1", 90_000, 500, 500),      # covers half: no
+        paf(w, 1000, 0, 400, "h1", 90_000, 400, 400),      # covers 40 %: no (needs a majority)
         paf(w, 1000, 0, 1000, "h1", 120_000, 900, 1000),   # 90 % identity: no
         paf("g|G1", 5000, 0, 4200, "h1", 7000, 4200, 4200),  # gene at 84 % coverage: yes (>= 0.8)
     ])
@@ -107,6 +108,13 @@ def test_count_copies_split_hits_indels_and_repeats(tmp_path):
     assert c["w"]["chr1:1-1000"] == 1
     assert c["w"]["chr1:1001-2000"] == 1
     assert "chr1:2001-3000" in c["sat"]["w"] and "chr1:1-1000" not in c["sat"]["w"]
+
+
+def test_covered_fraction():
+    iv = {"chr1": (np.array([100, 500]), np.array([300, 600]))}
+    f = covered_fraction(iv, "chr1", np.array([0, 200, 250, 700]), np.array([100, 600, 550, 800]))
+    assert f.round(4).tolist() == [0.0, 0.5, 0.3333, 0.0]          # [250,550): 50 + 50 of 300
+    assert covered_fraction(iv, "chr2", np.array([0]), np.array([10])).tolist() == [0.0]
 
 
 def test_count_copies_gene_pieces_one_locus_tandem_copies_two(tmp_path):
@@ -136,33 +144,39 @@ def test_truth_for_fish(tmp_path):
     w = windows()
     d = tmp_path / "truthset" / "F1"
     acc = "TEST"
-    # hap1 spans windows 0-9 (one contig, windows 4 deleted inside a bridged gap);
-    # hap2 spans windows 0-6 only (contig ends), window 2 present twice.
-    gz(d / f"F1.hap1.{acc}.blocks.bed.gz", ["chr1\t0\t4000\tc1\t60\t+", "chr1\t5000\t10000\tc1\t60\t+"])
-    gz(d / f"F1.hap2.{acc}.blocks.bed.gz", ["chr1\t0\t7000\tc9\t60\t+"])
+    # hap1 spans windows 0-9 (one contig, window 4 deleted inside a bridged gap;
+    # window 6 aligned but its query not placed: unknown); hap2 spans windows
+    # 0-6 only (contig ends), window 2 present twice.
+    for h, rows in ((1, ["chr1\t0\t4000\tc1\t60\t+", "chr1\t5000\t10000\tc1\t60\t+"]),
+                    (2, ["chr1\t0\t7000\tc9\t60\t+"])):
+        gz(d / f"F1.hap{h}.{acc}.blocks.bed.gz", rows)
+        gz(d / f"F1.hap{h}.{acc}.aligned.bed.gz", rows)
     keys = [window_key("chr1", i * 1000, i * 1000 + 1000) for i in range(10)]
-    h1 = [paf(f"w|{k}", 1000, 0, 1000, "c1", i * 1000, 1000, 1000) for i, k in enumerate(keys) if i != 4]
+    h1 = [paf(f"w|{k}", 1000, 0, 1000, "c1", i * 1000, 1000, 1000) for i, k in enumerate(keys) if i not in (4, 6)]
     h2 = [paf(f"w|{k}", 1000, 0, 1000, "c9", i * 1000, 1000, 1000) for i, k in enumerate(keys) if i < 7]
     h2.append(paf(f"w|{keys[2]}", 1000, 0, 1000, "c9", 400_000, 1000, 1000))
     h1.append(paf("g|G1", 2000, 0, 2000, "c1", 1000, 2000, 2000))
     h2.append(paf("g|G1", 2000, 0, 2000, "c9", 1000, 2000, 2000))
     gz(d / f"F1.hap1.{acc}.copies.paf.gz", h1)
     gz(d / f"F1.hap2.{acc}.copies.paf.gz", h2)
-    genes = [("chr1", 1000, 3000, "G1"), ("chr1", 8000, 9000, "G2")]
+    h1.append(paf("g|TRNA", 72, 0, 72, "c1", 3000, 72, 72))
+    h2.append(paf("g|TRNA", 72, 0, 72, "c9", 3000, 72, 72))
+    genes = [("chr1", 1000, 3000, "G1"), ("chr1", 8000, 9000, "G2"), ("chr1", 3000, 3072, "TRNA")]
 
     qc = truth_for_fish("F1", tmp_path / "truthset", acc, w, genes, P)
 
     with gzip.open(d / f"F1.{acc}.w1000.truth_cn.tsv.gz", "rt") as fh:
         rows = list(csv.DictReader(fh, delimiter="\t"))
     cn = [r["cn"] for r in rows]
-    assert cn[:7] == ["2", "2", "3", "2", "1", "2", "2"]     # dup in hap2 at 2; deletion in hap1 at 4
+    assert cn[:7] == ["2", "2", "3", "2", "1", "2", "NA"]    # dup in hap2 at 2; deletion in hap1 at 4; 6 unknown
     assert cn[7:] == ["NA", "NA", "NA"]                      # hap2 does not reach
     assert rows[4]["hap1"] == "0" and rows[8]["hap1"] == "1" and rows[8]["hap2"] == "NA"
     with gzip.open(d / f"F1.{acc}.genes.truth_cn.tsv.gz", "rt") as fh:
         g = {r["gene_id"]: r["cn"] for r in csv.DictReader(fh, delimiter="\t")}
-    assert g == {"G1": "2", "G2": "NA"}
-    assert qc["windows_resolved_both"] == 7
-    assert qc["window_cn_spectrum"] == {"1": 1, "2": 5, "3": 1}
+    assert g == {"G1": "2", "G2": "NA", "TRNA": "NA"}            # TRNA: shorter than min_gene_len
+    assert qc["windows_resolved_both"] == 6
+    assert qc["windows_unplaced_hap1"] == 1
+    assert qc["window_cn_spectrum"] == {"1": 1, "2": 4, "3": 1}
     assert json.loads((d / f"F1.{acc}.truth_qc.json").read_text())["fish"] == "F1"
 
 

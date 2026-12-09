@@ -36,6 +36,12 @@ Three steps, the middle one in Nextflow:
      indels do not count against it; it must be ``min_identity`` or better.
    * A query with more than ``copies_max`` hits in a haplotype is a repeat whose
      copies minimap2 truncated (``-N``): NA in that haplotype.
+   * No copies is a deletion only if the haplotype's alignment has sequence
+     over less than ``min_present`` of the interval (``aligned.bed.gz``,
+     alignments split at deletions). Over aligned sequence, no copies means
+     minimap2 could not place the query (repeats it cannot seed): NA.
+   * Genes shorter than ``min_gene_len`` (tRNAs and the like) are too short to
+     align as queries: NA.
    * Truth copy number = copies in hap1 + copies in hap2, where both haplotypes
      resolve the interval; NA otherwise. A window lost from a haplotype but
      resolved there counts 0 for it, a deletion.
@@ -86,10 +92,12 @@ class TruthParams:
     window_size: int = 1000
     max_bridge: int = 10_000         # longest gap between two blocks of one contig still called spanned
     min_block_mapq: int = 5
-    min_query_cov: float = 0.9       # windows; genes use min_gene_cov
+    min_query_cov: float = 0.5       # windows (a copy has most of the window); genes use min_gene_cov
     min_gene_cov: float = 0.8
     min_identity: float = 0.95
     locus_merge: int = 500           # least diagonal tolerance for hits of one locus (also query length / 2)
+    min_present: float = 0.5         # aligned fraction above which no copies is unknown, not a deletion
+    min_gene_len: int = 1000
     copies_max: int = 50             # workflows/truthset's minimap2 -N: more hits than this is a truncated repeat
 
 
@@ -273,6 +281,34 @@ def resolved_intervals(blocks_bed: Path, p: TruthParams) -> dict[str, tuple[np.n
     return {c: merge_intervals(iv) for c, iv in per_chrom.items()}
 
 
+def aligned_intervals(aligned_bed: Path, p: TruthParams) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Merged reference intervals where one haplotype has aligned sequence (MAPQ >= min_block_mapq)."""
+    per_chrom: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    with _open(aligned_bed) as fh:
+        for line in fh:
+            f = line.rstrip("\n").split("\t")
+            if len(f) < 5 or int(f[4]) < p.min_block_mapq:
+                continue
+            per_chrom[f[0]].append((int(f[1]), int(f[2])))
+    return {c: merge_intervals(iv) for c, iv in per_chrom.items()}
+
+
+def covered_fraction(iv: dict, chrom: str, start: np.ndarray, end: np.ndarray) -> np.ndarray:
+    """Fraction of each [start, end) covered by chrom's merged intervals."""
+    start, end = np.asarray(start, dtype=np.int64), np.asarray(end, dtype=np.int64)
+    if chrom not in iv or not len(iv[chrom][0]):
+        return np.zeros(len(start))
+    s, e = iv[chrom]
+    cum = np.concatenate([[0], np.cumsum(e - s)])
+
+    def below(x):                       # covered bases < x
+        i = np.searchsorted(s, x, side="right") - 1
+        inside = np.where(i >= 0, np.clip(x - s[np.maximum(i, 0)], 0, (e - s)[np.maximum(i, 0)]), 0)
+        return np.where(i >= 0, cum[np.maximum(i, 0)] + inside, 0)
+
+    return (below(end) - below(start)) / np.maximum(end - start, 1)
+
+
 def contained(resolved: dict, chrom: str, start: np.ndarray, end: np.ndarray) -> np.ndarray:
     """True where [start, end) lies wholly inside one resolved interval of chrom."""
     if chrom not in resolved:
@@ -376,8 +412,8 @@ def fish_outputs(out_dir: Path, fish: str, acc: str, p: TruthParams) -> dict[str
 
 def fish_inputs(truth_dir: Path, fish: str, acc: str) -> dict[str, Path]:
     d = truth_dir / fish
-    return {f"{k}{h}": d / f"{fish}.hap{h}.{acc}.{k}.{'bed' if k == 'blocks' else 'paf'}.gz"
-            for h in (1, 2) for k in ("blocks", "copies")}
+    return {f"{k}{h}": d / f"{fish}.hap{h}.{acc}.{k}.{'paf' if k == 'copies' else 'bed'}.gz"
+            for h in (1, 2) for k in ("blocks", "aligned", "copies")}
 
 
 def truth_for_fish(fish: str, truth_dir: Path, acc: str, windows, genes: list[tuple], p: TruthParams) -> dict:
@@ -391,18 +427,26 @@ def truth_for_fish(fish: str, truth_dir: Path, acc: str, windows, genes: list[tu
     hap = {}
     for h in (1, 2):
         res = resolved_intervals(ins[f"blocks{h}"], p)
+        ali = aligned_intervals(ins[f"aligned{h}"], p)
         cop = count_copies(ins[f"copies{h}"], p)
         wres = np.zeros(len(windows.chrom), dtype=bool)
+        wali = np.zeros(len(windows.chrom))
         for c, sl in slices.items():
             wres[sl] = contained(res, c, windows.start[sl], windows.end[sl])
-        wcopies = np.array([cop["w"].get(window_key(windows.chrom[i], int(windows.start[i]), int(windows.end[i])), 0)
-                            for i in range(len(windows.chrom))])
-        sat = np.array([window_key(windows.chrom[i], int(windows.start[i]), int(windows.end[i])) in cop["sat"]["w"]
-                        for i in range(len(windows.chrom))], dtype=bool)
-        wres &= ~sat
-        gres = [bool(contained(res, g[0], np.array([g[1]]), np.array([g[2]]))[0]) and g[3] not in cop["sat"]["g"]
-                for g in genes]
-        hap[h] = {"wsat": int(sat.sum()), "wres": wres, "wcopies": wcopies, "gres": gres, "gcopies": [cop["g"].get(g[3], 0) for g in genes],
+            wali[sl] = covered_fraction(ali, c, windows.start[sl], windows.end[sl])
+        wkeys = [window_key(windows.chrom[i], int(windows.start[i]), int(windows.end[i])) for i in range(len(windows.chrom))]
+        wcopies = np.array([cop["w"].get(k, 0) for k in wkeys])
+        sat = np.array([k in cop["sat"]["w"] for k in wkeys], dtype=bool)
+        unplaced = (wcopies == 0) & (wali >= p.min_present)
+        wres &= ~sat & ~unplaced
+        gres = []
+        for g in genes:
+            gs, ge = np.array([g[1]]), np.array([g[2]])
+            ok = (g[2] - g[1] >= p.min_gene_len and bool(contained(res, g[0], gs, ge)[0])
+                  and g[3] not in cop["sat"]["g"]
+                  and not (cop["g"].get(g[3], 0) == 0 and covered_fraction(ali, g[0], gs, ge)[0] >= p.min_present))
+            gres.append(ok)
+        hap[h] = {"wsat": int(sat.sum()), "wunplaced": int((unplaced & ~sat).sum()), "wres": wres, "wcopies": wcopies, "gres": gres, "gcopies": [cop["g"].get(g[3], 0) for g in genes],
                   "resolved_bp": int(sum(int((e - s).sum()) for s, e in res.values()))}
 
     both = hap[1]["wres"] & hap[2]["wres"]
@@ -431,6 +475,7 @@ def truth_for_fish(fish: str, truth_dir: Path, acc: str, windows, genes: list[tu
           "windows_resolved_hap2": int((hap[2]["wres"] & full).sum()),
           "windows_resolved_both": int((both & full).sum()),
           "windows_repeat_hap1": hap[1]["wsat"], "windows_repeat_hap2": hap[2]["wsat"],
+          "windows_unplaced_hap1": hap[1]["wunplaced"], "windows_unplaced_hap2": hap[2]["wunplaced"],
           "resolved_bp_hap1": hap[1]["resolved_bp"], "resolved_bp_hap2": hap[2]["resolved_bp"],
           "window_cn_spectrum": {str(k): v for k, v in sorted(spectrum.items())},
           "window_frac_cn2": (spectrum.get(2, 0) / sum(spectrum.values())) if spectrum else None,
