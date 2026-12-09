@@ -34,8 +34,9 @@ def gz(path: Path, lines: list[str]) -> Path:
     return path
 
 
-def paf(q, qlen, qs, qe, t, ts, matches, alen):
-    return "\t".join(map(str, [q, qlen, qs, qe, "+", t, 10_000_000, ts, ts + (qe - qs), matches, alen, 60]))
+def paf(q, qlen, qs, qe, t, ts, matches, alen, tlen=None):
+    te = ts + (qe - qs if tlen is None else tlen)
+    return "\t".join(map(str, [q, qlen, qs, qe, "+", t, 10_000_000, ts, te, matches, alen, 60]))
 
 
 # ---------------------------------------------------------------- registry
@@ -59,10 +60,13 @@ def test_blocks_of_one_contig_bridge_small_gaps_only(tmp_path):
         "chr1\t50000\t60000\tctgB\t60\t+",
         "chr1\t61000\t70000\tctgC\t60\t+",     # different contig: the 1 kb between stays unresolved
         "chr1\t80000\t90000\tctgD\t1\t+",      # low MAPQ: ignored
+        "chr1\t100000\t101000\tctgE\t60\t+",
+        "chr1\t102000\t103000\tctgE\t60\t-",   # same contig, other strand: not bridged
     ])
     res = resolved_intervals(bed, P)
     s, e = res["chr1"]
-    assert list(zip(s.tolist(), e.tolist(), strict=True)) == [(0, 20000), (30000, 40000), (50000, 60000), (61000, 70000)]
+    assert list(zip(s.tolist(), e.tolist(), strict=True)) == [(0, 20000), (30000, 40000), (50000, 60000), (61000, 70000),
+                                                                 (100000, 101000), (102000, 103000)]
     starts = np.array([0, 10000, 12000, 20000, 25000, 60000, 80000])
     ends = starts + 1000
     assert contained(res, "chr1", starts, ends).tolist() == [True, True, True, False, False, False, False]
@@ -87,6 +91,22 @@ def test_count_copies_filters_and_merges_loci(tmp_path):
     assert c["g"]["G1"] == 1
     with pytest.raises(TruthSetError):
         count_copies(gz(tmp_path / "bad.paf.gz", [paf("x", 10, 0, 10, "h", 0, 10, 10)]), P)
+
+
+def test_count_copies_split_hits_indels_and_repeats(tmp_path):
+    w, v, r = "w|chr1:1-1000", "w|chr1:1001-2000", "w|chr1:2001-3000"
+    rows = [
+        # split at an indel: two hits at one locus together cover the window
+        paf(w, 1000, 0, 560, "h1", 10_000, 558, 560),
+        paf(w, 1000, 620, 1000, "h1", 10_620, 379, 380),
+        # 60 bp insertion in the haplotype: identity over the shorter span
+        paf(v, 1000, 0, 1000, "h1", 20_000, 995, 1060, tlen=1060),
+    ]
+    rows += [paf(r, 1000, 0, 1000, "h1", 100_000 * (i + 1), 1000, 1000) for i in range(P.copies_max + 1)]
+    c = count_copies(gz(tmp_path / "s.paf.gz", rows), P)
+    assert c["w"]["chr1:1-1000"] == 1
+    assert c["w"]["chr1:1001-2000"] == 1
+    assert "chr1:2001-3000" in c["sat"]["w"] and "chr1:1-1000" not in c["sat"]["w"]
 
 
 # ---------------------------------------------------------------- one fish end to end
