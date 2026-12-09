@@ -14,6 +14,7 @@ from herring.truthset import (
     TruthSetError,
     contained,
     count_copies,
+    covered_fraction,
     fetch_truthset,
     load_truthset,
     read_validation_sheet,
@@ -34,8 +35,9 @@ def gz(path: Path, lines: list[str]) -> Path:
     return path
 
 
-def paf(q, qlen, qs, qe, t, ts, matches, alen):
-    return "\t".join(map(str, [q, qlen, qs, qe, "+", t, 10_000_000, ts, ts + (qe - qs), matches, alen, 60]))
+def paf(q, qlen, qs, qe, t, ts, matches, alen, tlen=None):
+    te = ts + (qe - qs if tlen is None else tlen)
+    return "\t".join(map(str, [q, qlen, qs, qe, "+", t, 10_000_000, ts, te, matches, alen, 60]))
 
 
 # ---------------------------------------------------------------- registry
@@ -59,10 +61,13 @@ def test_blocks_of_one_contig_bridge_small_gaps_only(tmp_path):
         "chr1\t50000\t60000\tctgB\t60\t+",
         "chr1\t61000\t70000\tctgC\t60\t+",     # different contig: the 1 kb between stays unresolved
         "chr1\t80000\t90000\tctgD\t1\t+",      # low MAPQ: ignored
+        "chr1\t100000\t101000\tctgE\t60\t+",
+        "chr1\t102000\t103000\tctgE\t60\t-",   # same contig, other strand: not bridged
     ])
     res = resolved_intervals(bed, P)
     s, e = res["chr1"]
-    assert list(zip(s.tolist(), e.tolist(), strict=True)) == [(0, 20000), (30000, 40000), (50000, 60000), (61000, 70000)]
+    assert list(zip(s.tolist(), e.tolist(), strict=True)) == [(0, 20000), (30000, 40000), (50000, 60000), (61000, 70000),
+                                                                 (100000, 101000), (102000, 103000)]
     starts = np.array([0, 10000, 12000, 20000, 25000, 60000, 80000])
     ends = starts + 1000
     assert contained(res, "chr1", starts, ends).tolist() == [True, True, True, False, False, False, False]
@@ -78,7 +83,7 @@ def test_count_copies_filters_and_merges_loci(tmp_path):
         paf(w, 1000, 0, 1000, "h1", 300, 990, 1000),       # same locus (within 500 bp): not a new copy
         paf(w, 1000, 0, 1000, "h1", 50_000, 980, 1000),    # copy 2
         paf(w, 1000, 0, 1000, "h2", 100, 999, 1000),       # copy 3, other sequence
-        paf(w, 1000, 0, 500, "h1", 90_000, 500, 500),      # covers half: no
+        paf(w, 1000, 0, 400, "h1", 90_000, 400, 400),      # covers 40 %: no (needs a majority)
         paf(w, 1000, 0, 1000, "h1", 120_000, 900, 1000),   # 90 % identity: no
         paf("g|G1", 5000, 0, 4200, "h1", 7000, 4200, 4200),  # gene at 84 % coverage: yes (>= 0.8)
     ])
@@ -87,6 +92,45 @@ def test_count_copies_filters_and_merges_loci(tmp_path):
     assert c["g"]["G1"] == 1
     with pytest.raises(TruthSetError):
         count_copies(gz(tmp_path / "bad.paf.gz", [paf("x", 10, 0, 10, "h", 0, 10, 10)]), P)
+
+
+def test_count_copies_split_hits_indels_and_repeats(tmp_path):
+    w, v, r = "w|chr1:1-1000", "w|chr1:1001-2000", "w|chr1:2001-3000"
+    rows = [
+        # split at an indel: two hits at one locus together cover the window
+        paf(w, 1000, 0, 560, "h1", 10_000, 558, 560),
+        paf(w, 1000, 620, 1000, "h1", 10_620, 379, 380),
+        # 60 bp insertion in the haplotype: identity over the shorter span
+        paf(v, 1000, 0, 1000, "h1", 20_000, 995, 1060, tlen=1060),
+    ]
+    rows += [paf(r, 1000, 0, 1000, "h1", 100_000 * (i + 1), 1000, 1000) for i in range(P.copies_max + 1)]
+    c = count_copies(gz(tmp_path / "s.paf.gz", rows), P)
+    assert c["w"]["chr1:1-1000"] == 1
+    assert c["w"]["chr1:1001-2000"] == 1
+    assert "chr1:2001-3000" in c["sat"]["w"] and "chr1:1-1000" not in c["sat"]["w"]
+
+
+def test_covered_fraction():
+    iv = {"chr1": (np.array([100, 500]), np.array([300, 600]))}
+    f = covered_fraction(iv, "chr1", np.array([0, 200, 250, 700]), np.array([100, 600, 550, 800]))
+    assert f.round(4).tolist() == [0.0, 0.5, 0.3333, 0.0]          # [250,550): 50 + 50 of 300
+    assert covered_fraction(iv, "chr2", np.array([0]), np.array([10])).tolist() == [0.0]
+
+
+def test_count_copies_gene_pieces_one_locus_tandem_copies_two(tmp_path):
+    g, t = "g|LONG", "g|TAND"
+    rows = [
+        # a 30 kb gene aligned in three pieces, a 2 kb intronic deletion between two
+        paf(g, 30_000, 0, 10_000, "h1", 500_000, 9990, 10_000),
+        paf(g, 30_000, 10_000, 20_000, "h1", 510_000, 9990, 10_000),
+        paf(g, 30_000, 22_000, 30_000, "h1", 520_000, 7990, 8000),
+        # a 5 kb gene duplicated in tandem: two copies, end to end
+        paf(t, 5000, 0, 5000, "h1", 800_000, 5000, 5000),
+        paf(t, 5000, 0, 5000, "h1", 805_000, 4990, 5000),
+    ]
+    c = count_copies(gz(tmp_path / "g.paf.gz", rows), P)
+    assert c["g"]["LONG"] == 1
+    assert c["g"]["TAND"] == 2
 
 
 # ---------------------------------------------------------------- one fish end to end
@@ -100,33 +144,39 @@ def test_truth_for_fish(tmp_path):
     w = windows()
     d = tmp_path / "truthset" / "F1"
     acc = "TEST"
-    # hap1 spans windows 0-9 (one contig, windows 4 deleted inside a bridged gap);
-    # hap2 spans windows 0-6 only (contig ends), window 2 present twice.
-    gz(d / f"F1.hap1.{acc}.blocks.bed.gz", ["chr1\t0\t4000\tc1\t60\t+", "chr1\t5000\t10000\tc1\t60\t+"])
-    gz(d / f"F1.hap2.{acc}.blocks.bed.gz", ["chr1\t0\t7000\tc9\t60\t+"])
+    # hap1 spans windows 0-9 (one contig, window 4 deleted inside a bridged gap;
+    # window 6 aligned but its query not placed: unknown); hap2 spans windows
+    # 0-6 only (contig ends), window 2 present twice.
+    for h, rows in ((1, ["chr1\t0\t4000\tc1\t60\t+", "chr1\t5000\t10000\tc1\t60\t+"]),
+                    (2, ["chr1\t0\t7000\tc9\t60\t+"])):
+        gz(d / f"F1.hap{h}.{acc}.blocks.bed.gz", rows)
+        gz(d / f"F1.hap{h}.{acc}.aligned.bed.gz", rows)
     keys = [window_key("chr1", i * 1000, i * 1000 + 1000) for i in range(10)]
-    h1 = [paf(f"w|{k}", 1000, 0, 1000, "c1", i * 1000, 1000, 1000) for i, k in enumerate(keys) if i != 4]
+    h1 = [paf(f"w|{k}", 1000, 0, 1000, "c1", i * 1000, 1000, 1000) for i, k in enumerate(keys) if i not in (4, 6)]
     h2 = [paf(f"w|{k}", 1000, 0, 1000, "c9", i * 1000, 1000, 1000) for i, k in enumerate(keys) if i < 7]
     h2.append(paf(f"w|{keys[2]}", 1000, 0, 1000, "c9", 400_000, 1000, 1000))
     h1.append(paf("g|G1", 2000, 0, 2000, "c1", 1000, 2000, 2000))
     h2.append(paf("g|G1", 2000, 0, 2000, "c9", 1000, 2000, 2000))
     gz(d / f"F1.hap1.{acc}.copies.paf.gz", h1)
     gz(d / f"F1.hap2.{acc}.copies.paf.gz", h2)
-    genes = [("chr1", 1000, 3000, "G1"), ("chr1", 8000, 9000, "G2")]
+    h1.append(paf("g|TRNA", 72, 0, 72, "c1", 3000, 72, 72))
+    h2.append(paf("g|TRNA", 72, 0, 72, "c9", 3000, 72, 72))
+    genes = [("chr1", 1000, 3000, "G1"), ("chr1", 8000, 9000, "G2"), ("chr1", 3000, 3072, "TRNA")]
 
     qc = truth_for_fish("F1", tmp_path / "truthset", acc, w, genes, P)
 
     with gzip.open(d / f"F1.{acc}.w1000.truth_cn.tsv.gz", "rt") as fh:
         rows = list(csv.DictReader(fh, delimiter="\t"))
     cn = [r["cn"] for r in rows]
-    assert cn[:7] == ["2", "2", "3", "2", "1", "2", "2"]     # dup in hap2 at 2; deletion in hap1 at 4
+    assert cn[:7] == ["2", "2", "3", "2", "1", "2", "NA"]    # dup in hap2 at 2; deletion in hap1 at 4; 6 unknown
     assert cn[7:] == ["NA", "NA", "NA"]                      # hap2 does not reach
     assert rows[4]["hap1"] == "0" and rows[8]["hap1"] == "1" and rows[8]["hap2"] == "NA"
     with gzip.open(d / f"F1.{acc}.genes.truth_cn.tsv.gz", "rt") as fh:
         g = {r["gene_id"]: r["cn"] for r in csv.DictReader(fh, delimiter="\t")}
-    assert g == {"G1": "2", "G2": "NA"}
-    assert qc["windows_resolved_both"] == 7
-    assert qc["window_cn_spectrum"] == {"1": 1, "2": 5, "3": 1}
+    assert g == {"G1": "2", "G2": "NA", "TRNA": "NA"}            # TRNA: shorter than min_gene_len
+    assert qc["windows_resolved_both"] == 6
+    assert qc["windows_unplaced_hap1"] == 1
+    assert qc["window_cn_spectrum"] == {"1": 1, "2": 4, "3": 1}
     assert json.loads((d / f"F1.{acc}.truth_qc.json").read_text())["fish"] == "F1"
 
 

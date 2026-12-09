@@ -133,15 +133,20 @@ process HAP_BLOCKS {
 
     output:
     tuple val(meta), path("${meta.fish}.${meta.hap}.${params.genome_assembly}.blocks.bed.gz"), emit: bed
+    tuple val(meta), path("${meta.fish}.${meta.hap}.${params.genome_assembly}.aligned.bed.gz"), emit: aligned
 
     script:
     """
+    # blocks: whole alignment records (what the haplotype spans);
+    # aligned: the same split at deletions and skips (where it has sequence)
     bedtools bamtobed -i ${bam} | gzip -c > ${meta.fish}.${meta.hap}.${params.genome_assembly}.blocks.bed.gz
+    bedtools bamtobed -split -i ${bam} | cut -f1-5 | gzip -c > ${meta.fish}.${meta.hap}.${params.genome_assembly}.aligned.bed.gz
     """
 
     stub:
     """
     echo | gzip -c > ${meta.fish}.${meta.hap}.${params.genome_assembly}.blocks.bed.gz
+    echo | gzip -c > ${meta.fish}.${meta.hap}.${params.genome_assembly}.aligned.bed.gz
     """
 }
 

@@ -36,16 +36,43 @@ On raven, run each workflow in tmux with `nice -n 10`. Every workflow takes
 ## What each step does
 
 **truthset.** Each haplotype is aligned to Ch_v3.1 with `minimap2 -x asm5`.
-`bedtools bamtobed` gives the blocks of reference each haplotype resolves (MAPQ
-≥ 5, blocks of one contig less than 1 Mb apart bridged). `svim-asm diploid`
-calls SVs (≥ 50 bp) from the two haplotypes together. Separately, every 1 kb
-reference window (N fraction ≤ 0.5) and every gene is mapped back to each
-haplotype with all secondary hits (`-N 50`).
+`bedtools bamtobed` gives two tracks per haplotype:
 
-**truthset-cn.** A window's copies in a haplotype are its hits with query
-coverage ≥ 0.9 (genes ≥ 0.8) and identity ≥ 0.95, with hits less than 500 bp
-apart counted once. Truth copy number is hap1 + hap2, and only where both
-haplotypes resolve that window; elsewhere it is NA and the window is not scored.
+- **Blocks:** the whole alignment records, i.e. the reference the haplotype spans.
+- **Aligned:** the same records split at deletions, i.e. where the haplotype has sequence.
+
+`svim-asm diploid` calls SVs (≥ 50 bp) from the two haplotypes together.
+Separately, every 1 kb reference window (N fraction ≤ 0.5) and every gene is
+mapped back to each haplotype with all secondary hits (`-N 50`).
+
+**truthset-cn.** For each haplotype:
+
+- **Resolved:** a window is resolved if it lies inside a block. Blocks need
+  MAPQ ≥ 5. Two blocks of one contig, on the same strand, less than 10 kb apart
+  are joined: that gap is a deletion in the haplotype.
+- **Copies:** a window's copies are the loci it aligns to.
+  - A locus is the set of hits on one sequence and strand along one alignment
+    diagonal. Pieces split at indels or introns stay one locus; tandem copies
+    don't.
+  - A locus counts if its hits cover at least half the window (genes: 80%) at
+    ≥ 95% identity. Identity is measured over the shorter of the two spans, so
+    indels don't count against it.
+- **Unknown (NA):**
+  - More than 50 hits: a repeat that minimap2 truncated.
+  - No copies, but the haplotype has aligned sequence over at least half the
+    window: minimap2 couldn't place the query, usually a repeat it can't seed.
+  - Genes under 1 kb (tRNAs and similar), which are too short to align as queries.
+
+No copies over sequence the haplotype lacks is a deletion (0). Truth copy
+number is hap1 + hap2 where both haplotypes are known; elsewhere it is NA and
+the window isn't scored.
+
+On the 14 fish:
+
+- 71–77% of windows are known in both haplotypes.
+- Of those, 82–87% are at copy number 2. Most of the rest are dispersed repeats
+  at 3 or more copies.
+- About 22,000 genes per fish are known, 90% of them at copy number 2.
 
 **downsample.** Each truth-set fish's CRAM is subsampled with `samtools view
 -s` (seed 42) to 15x, 5x and 2x of its median window depth. Each depth is

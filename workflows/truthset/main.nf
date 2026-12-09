@@ -65,7 +65,7 @@ workflow {
 
     // versions, released only once every published output exists
     versions = HAP_ALIGN.out.versions.first().map { it.text }
-        .mix(HAP_BLOCKS.out.bed.mix(HAP_COPIES.out.paf, VCF_PREP.out.vcf).filter { false })
+        .mix(HAP_BLOCKS.out.bed.mix(HAP_BLOCKS.out.aligned, HAP_COPIES.out.paf, VCF_PREP.out.vcf).filter { false })
         .collect()
     RUN_MANIFEST(versions, groovy.json.JsonOutput.toJson([
         workflow: 'truthset', fish: rows*.fish, validation_sheet: params.validation_sheet.toString(),

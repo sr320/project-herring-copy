@@ -20,12 +20,28 @@ Three steps, the middle one in Nextflow:
 
    * A haplotype **resolves** a reference interval when one of its contigs
      aligns across it: inside an aligned block, or between two consecutive
-     blocks of the same contig on the same chromosome less than ``max_bridge``
-     apart (a deletion or divergent stretch in that haplotype). Contig ends and
-     unassembled sequence are therefore not mistaken for deletions.
-   * The **copies** of a window or gene in a haplotype are its alignments to
-     that haplotype covering at least ``min_query_cov`` of it at ``min_identity``
-     or better, counted once per locus.
+     blocks of the same contig, on the same chromosome and strand, less than
+     ``max_bridge`` apart (a deletion or divergent stretch in that haplotype).
+     Contig ends and unassembled sequence are therefore not mistaken for
+     deletions. The bridge is short (10 kb): blocks of one contig further apart
+     are usually a contig that skips the stretch between, not one spanning it.
+   * The **copies** of a window or gene in a haplotype are the loci it aligns to
+     there. A locus is a set of hits on one haplotype sequence and strand that
+     lie on one alignment diagonal (target minus query position), within
+     ``max(locus_merge, query length / 2)``: pieces of one alignment split at
+     indels or introns stay together, while tandem copies, a full copy length
+     apart, do not. A locus counts if its hits together cover
+     ``min_query_cov`` of the query. A hit's
+     identity is matches over the shorter of its query and target spans, so
+     indels do not count against it; it must be ``min_identity`` or better.
+   * A query with more than ``copies_max`` hits in a haplotype is a repeat whose
+     copies minimap2 truncated (``-N``): NA in that haplotype.
+   * No copies is a deletion only if the haplotype's alignment has sequence
+     over less than ``min_present`` of the interval (``aligned.bed.gz``,
+     alignments split at deletions). Over aligned sequence, no copies means
+     minimap2 could not place the query (repeats it cannot seed): NA.
+   * Genes shorter than ``min_gene_len`` (tRNAs and the like) are too short to
+     align as queries: NA.
    * Truth copy number = copies in hap1 + copies in hap2, where both haplotypes
      resolve the interval; NA otherwise. A window lost from a haplotype but
      resolved there counts 0 for it, a deletion.
@@ -74,12 +90,15 @@ class TruthSetError(RuntimeError):
 @dataclass(frozen=True)
 class TruthParams:
     window_size: int = 1000
-    max_bridge: int = 1_000_000      # longest gap between two blocks of one contig still called spanned
+    max_bridge: int = 10_000         # longest gap between two blocks of one contig still called spanned
     min_block_mapq: int = 5
-    min_query_cov: float = 0.9       # windows; genes use min_gene_cov
+    min_query_cov: float = 0.5       # windows (a copy has most of the window); genes use min_gene_cov
     min_gene_cov: float = 0.8
     min_identity: float = 0.95
-    locus_merge: int = 500           # hits closer than this on one haplotype sequence are one locus
+    locus_merge: int = 500           # least diagonal tolerance for hits of one locus (also query length / 2)
+    min_present: float = 0.5         # aligned fraction above which no copies is unknown, not a deletion
+    min_gene_len: int = 1000
+    copies_max: int = 50             # workflows/truthset's minimap2 -N: more hits than this is a truncated repeat
 
 
 # ---------------------------------------------------------------- registry and fetch
@@ -247,9 +266,9 @@ def resolved_intervals(blocks_bed: Path, p: TruthParams) -> dict[str, tuple[np.n
             f = line.rstrip("\n").split("\t")
             if len(f) < 5 or int(f[4]) < p.min_block_mapq:
                 continue
-            by_pair[(f[0], f[3])].append((int(f[1]), int(f[2])))
+            by_pair[(f[0], f[3], f[5] if len(f) > 5 else ".")].append((int(f[1]), int(f[2])))
     per_chrom: dict[str, list[tuple[int, int]]] = defaultdict(list)
-    for (chrom, _contig), iv in by_pair.items():
+    for (chrom, _contig, _strand), iv in by_pair.items():
         iv.sort()
         cur_s, cur_e = iv[0]
         for s, e in iv[1:]:
@@ -260,6 +279,34 @@ def resolved_intervals(blocks_bed: Path, p: TruthParams) -> dict[str, tuple[np.n
                 cur_s, cur_e = s, e
         per_chrom[chrom].append((cur_s, cur_e))
     return {c: merge_intervals(iv) for c, iv in per_chrom.items()}
+
+
+def aligned_intervals(aligned_bed: Path, p: TruthParams) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Merged reference intervals where one haplotype has aligned sequence (MAPQ >= min_block_mapq)."""
+    per_chrom: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    with _open(aligned_bed) as fh:
+        for line in fh:
+            f = line.rstrip("\n").split("\t")
+            if len(f) < 5 or int(f[4]) < p.min_block_mapq:
+                continue
+            per_chrom[f[0]].append((int(f[1]), int(f[2])))
+    return {c: merge_intervals(iv) for c, iv in per_chrom.items()}
+
+
+def covered_fraction(iv: dict, chrom: str, start: np.ndarray, end: np.ndarray) -> np.ndarray:
+    """Fraction of each [start, end) covered by chrom's merged intervals."""
+    start, end = np.asarray(start, dtype=np.int64), np.asarray(end, dtype=np.int64)
+    if chrom not in iv or not len(iv[chrom][0]):
+        return np.zeros(len(start))
+    s, e = iv[chrom]
+    cum = np.concatenate([[0], np.cumsum(e - s)])
+
+    def below(x):                       # covered bases < x
+        i = np.searchsorted(s, x, side="right") - 1
+        inside = np.where(i >= 0, np.clip(x - s[np.maximum(i, 0)], 0, (e - s)[np.maximum(i, 0)]), 0)
+        return np.where(i >= 0, cum[np.maximum(i, 0)] + inside, 0)
+
+    return (below(end) - below(start)) / np.maximum(end - start, 1)
 
 
 def contained(resolved: dict, chrom: str, start: np.ndarray, end: np.ndarray) -> np.ndarray:
@@ -286,31 +333,66 @@ def parse_query(name: str) -> tuple[str, str]:
     return kind, key
 
 
-def count_copies(paf: Path, p: TruthParams) -> dict[str, Counter]:
-    """{'w': Counter(window key -> copies), 'g': Counter(gene_id -> copies)} for one haplotype."""
-    loci: dict[tuple[str, str], set] = defaultdict(set)
+def count_copies(paf: Path, p: TruthParams) -> dict:
+    """Copies of each window and gene in one haplotype.
+
+    {'w': Counter(window key -> copies), 'g': Counter(gene_id -> copies),
+     'sat': {'w': set(keys), 'g': set(gene_ids)}}: queries with more than
+    ``copies_max`` hits, whose copy count is unknown.
+    """
+    hits: dict[tuple[str, str], list[tuple[str, int, int, int]]] = defaultdict(list)   # (seq+strand, diagonal, qs, qe)
+    nhits: Counter = Counter()
+    qlens: dict[tuple[str, str], int] = {}
     with _open(paf) as fh:
         for line in fh:
             f = line.split("\t")
             if len(f) < 12:
                 continue
             kind, key = parse_query(f[0])
+            nhits[(kind, key)] += 1
             qlen, qs, qe = int(f[1]), int(f[2]), int(f[3])
-            matches, alen = int(f[9]), int(f[10])
-            cov = (qe - qs) / qlen if qlen else 0.0
-            ident = matches / alen if alen else 0.0
-            if cov < (p.min_query_cov if kind == "w" else p.min_gene_cov) or ident < p.min_identity:
+            ts, te, matches = int(f[7]), int(f[8]), int(f[9])
+            span = min(qe - qs, te - ts)
+            if not qlen or span <= 0 or matches / span < p.min_identity:
                 continue
-            loci[(kind, key)].add((f[5], int(f[7]) // p.locus_merge))
-    out = {"w": Counter(), "g": Counter()}
-    for (kind, key), s in loci.items():
-        # neighbouring buckets are one locus: collapse runs of consecutive bucket numbers
+            qlens[(kind, key)] = qlen
+            diag = ts - qs if f[4] == "+" else ts + qe
+            hits[(kind, key)].append((f[5] + f[4], diag, qs, qe))
+    out: dict = {"w": Counter(), "g": Counter(), "sat": {"w": set(), "g": set()}}
+    for (kind, key), n in nhits.items():
+        if n > p.copies_max:
+            out["sat"][kind].add(key)
+    for (kind, key), hs in hits.items():
+        qlen = qlens[(kind, key)]
+        need = (p.min_query_cov if kind == "w" else p.min_gene_cov) * qlen
+        tol = max(p.locus_merge, qlen // 2)
         n = 0
-        for tname in {t for t, _ in s}:
-            b = sorted(x for t, x in s if t == tname)
-            n += 1 + sum(1 for a, c in zip(b, b[1:], strict=False) if c - a > 1)
-        out[kind][key] = n
+        for seq in {h[0] for h in hs}:
+            th = sorted((h for h in hs if h[0] == seq), key=lambda h: h[1])
+            locus = [th[0]]
+            for h in th[1:] + [None]:
+                if h is not None and h[1] - locus[-1][1] <= tol:
+                    locus.append(h)
+                    continue
+                if _union_len([(x[2], x[3]) for x in locus]) >= need:
+                    n += 1
+                if h is not None:
+                    locus = [h]
+        if n:
+            out[kind][key] = n
     return out
+
+
+def _union_len(iv: list[tuple[int, int]]) -> int:
+    total, cur_s, cur_e = 0, None, None
+    for s, e in sorted(iv):
+        if cur_e is None or s > cur_e:
+            if cur_e is not None:
+                total += cur_e - cur_s
+            cur_s, cur_e = s, e
+        else:
+            cur_e = max(cur_e, e)
+    return total + (cur_e - cur_s if cur_e is not None else 0)
 
 
 # ---------------------------------------------------------------- per fish
@@ -330,8 +412,8 @@ def fish_outputs(out_dir: Path, fish: str, acc: str, p: TruthParams) -> dict[str
 
 def fish_inputs(truth_dir: Path, fish: str, acc: str) -> dict[str, Path]:
     d = truth_dir / fish
-    return {f"{k}{h}": d / f"{fish}.hap{h}.{acc}.{k}.{'bed' if k == 'blocks' else 'paf'}.gz"
-            for h in (1, 2) for k in ("blocks", "copies")}
+    return {f"{k}{h}": d / f"{fish}.hap{h}.{acc}.{k}.{'paf' if k == 'copies' else 'bed'}.gz"
+            for h in (1, 2) for k in ("blocks", "aligned", "copies")}
 
 
 def truth_for_fish(fish: str, truth_dir: Path, acc: str, windows, genes: list[tuple], p: TruthParams) -> dict:
@@ -345,14 +427,26 @@ def truth_for_fish(fish: str, truth_dir: Path, acc: str, windows, genes: list[tu
     hap = {}
     for h in (1, 2):
         res = resolved_intervals(ins[f"blocks{h}"], p)
+        ali = aligned_intervals(ins[f"aligned{h}"], p)
         cop = count_copies(ins[f"copies{h}"], p)
         wres = np.zeros(len(windows.chrom), dtype=bool)
+        wali = np.zeros(len(windows.chrom))
         for c, sl in slices.items():
             wres[sl] = contained(res, c, windows.start[sl], windows.end[sl])
-        wcopies = np.array([cop["w"].get(window_key(windows.chrom[i], int(windows.start[i]), int(windows.end[i])), 0)
-                            for i in range(len(windows.chrom))])
-        gres = [bool(contained(res, g[0], np.array([g[1]]), np.array([g[2]]))[0]) for g in genes]
-        hap[h] = {"wres": wres, "wcopies": wcopies, "gres": gres, "gcopies": [cop["g"].get(g[3], 0) for g in genes],
+            wali[sl] = covered_fraction(ali, c, windows.start[sl], windows.end[sl])
+        wkeys = [window_key(windows.chrom[i], int(windows.start[i]), int(windows.end[i])) for i in range(len(windows.chrom))]
+        wcopies = np.array([cop["w"].get(k, 0) for k in wkeys])
+        sat = np.array([k in cop["sat"]["w"] for k in wkeys], dtype=bool)
+        unplaced = (wcopies == 0) & (wali >= p.min_present)
+        wres &= ~sat & ~unplaced
+        gres = []
+        for g in genes:
+            gs, ge = np.array([g[1]]), np.array([g[2]])
+            ok = (g[2] - g[1] >= p.min_gene_len and bool(contained(res, g[0], gs, ge)[0])
+                  and g[3] not in cop["sat"]["g"]
+                  and not (cop["g"].get(g[3], 0) == 0 and covered_fraction(ali, g[0], gs, ge)[0] >= p.min_present))
+            gres.append(ok)
+        hap[h] = {"wsat": int(sat.sum()), "wunplaced": int((unplaced & ~sat).sum()), "wres": wres, "wcopies": wcopies, "gres": gres, "gcopies": [cop["g"].get(g[3], 0) for g in genes],
                   "resolved_bp": int(sum(int((e - s).sum()) for s, e in res.values()))}
 
     both = hap[1]["wres"] & hap[2]["wres"]
@@ -380,6 +474,8 @@ def truth_for_fish(fish: str, truth_dir: Path, acc: str, windows, genes: list[tu
           "windows_resolved_hap1": int((hap[1]["wres"] & full).sum()),
           "windows_resolved_hap2": int((hap[2]["wres"] & full).sum()),
           "windows_resolved_both": int((both & full).sum()),
+          "windows_repeat_hap1": hap[1]["wsat"], "windows_repeat_hap2": hap[2]["wsat"],
+          "windows_unplaced_hap1": hap[1]["wunplaced"], "windows_unplaced_hap2": hap[2]["wunplaced"],
           "resolved_bp_hap1": hap[1]["resolved_bp"], "resolved_bp_hap2": hap[2]["resolved_bp"],
           "window_cn_spectrum": {str(k): v for k, v in sorted(spectrum.items())},
           "window_frac_cn2": (spectrum.get(2, 0) / sum(spectrum.values())) if spectrum else None,
