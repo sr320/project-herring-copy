@@ -26,9 +26,12 @@ Three steps, the middle one in Nextflow:
      deletions. The bridge is short (10 kb): blocks of one contig further apart
      are usually a contig that skips the stretch between, not one spanning it.
    * The **copies** of a window or gene in a haplotype are the loci it aligns to
-     there. Hits closer than ``locus_merge`` on one haplotype sequence are one
-     locus, and a locus counts if its hits together cover ``min_query_cov`` of
-     the query, so an alignment split at an indel still counts once. A hit's
+     there. A locus is a set of hits on one haplotype sequence and strand that
+     lie on one alignment diagonal (target minus query position), within
+     ``max(locus_merge, query length / 2)``: pieces of one alignment split at
+     indels or introns stay together, while tandem copies, a full copy length
+     apart, do not. A locus counts if its hits together cover
+     ``min_query_cov`` of the query. A hit's
      identity is matches over the shorter of its query and target spans, so
      indels do not count against it; it must be ``min_identity`` or better.
    * A query with more than ``copies_max`` hits in a haplotype is a repeat whose
@@ -86,7 +89,7 @@ class TruthParams:
     min_query_cov: float = 0.9       # windows; genes use min_gene_cov
     min_gene_cov: float = 0.8
     min_identity: float = 0.95
-    locus_merge: int = 500           # hits closer than this on one haplotype sequence are one locus
+    locus_merge: int = 500           # least diagonal tolerance for hits of one locus (also query length / 2)
     copies_max: int = 50             # workflows/truthset's minimap2 -N: more hits than this is a truncated repeat
 
 
@@ -301,7 +304,7 @@ def count_copies(paf: Path, p: TruthParams) -> dict:
      'sat': {'w': set(keys), 'g': set(gene_ids)}}: queries with more than
     ``copies_max`` hits, whose copy count is unknown.
     """
-    hits: dict[tuple[str, str], list[tuple[str, int, int, int]]] = defaultdict(list)
+    hits: dict[tuple[str, str], list[tuple[str, int, int, int]]] = defaultdict(list)   # (seq+strand, diagonal, qs, qe)
     nhits: Counter = Counter()
     qlens: dict[tuple[str, str], int] = {}
     with _open(paf) as fh:
@@ -317,27 +320,28 @@ def count_copies(paf: Path, p: TruthParams) -> dict:
             if not qlen or span <= 0 or matches / span < p.min_identity:
                 continue
             qlens[(kind, key)] = qlen
-            hits[(kind, key)].append((f[5], ts // p.locus_merge, qs, qe))
+            diag = ts - qs if f[4] == "+" else ts + qe
+            hits[(kind, key)].append((f[5] + f[4], diag, qs, qe))
     out: dict = {"w": Counter(), "g": Counter(), "sat": {"w": set(), "g": set()}}
     for (kind, key), n in nhits.items():
         if n > p.copies_max:
             out["sat"][kind].add(key)
     for (kind, key), hs in hits.items():
-        need = (p.min_query_cov if kind == "w" else p.min_gene_cov) * qlens[(kind, key)]
+        qlen = qlens[(kind, key)]
+        need = (p.min_query_cov if kind == "w" else p.min_gene_cov) * qlen
+        tol = max(p.locus_merge, qlen // 2)
         n = 0
-        for tname in {h[0] for h in hs}:
-            th = sorted((h for h in hs if h[0] == tname), key=lambda h: h[1])
-            # a locus: a run of consecutive locus_merge buckets on one sequence
-            locus: list[tuple[int, int]] = []
-            last = None
-            for _, bucket, qs, qe in th + [(tname, None, 0, 0)]:
-                if locus and (bucket is None or bucket - last > 1):
-                    if _union_len(locus) >= need:
-                        n += 1
-                    locus = []
-                if bucket is not None:
-                    locus.append((qs, qe))
-                    last = bucket
+        for seq in {h[0] for h in hs}:
+            th = sorted((h for h in hs if h[0] == seq), key=lambda h: h[1])
+            locus = [th[0]]
+            for h in th[1:] + [None]:
+                if h is not None and h[1] - locus[-1][1] <= tol:
+                    locus.append(h)
+                    continue
+                if _union_len([(x[2], x[3]) for x in locus]) >= need:
+                    n += 1
+                if h is not None:
+                    locus = [h]
         if n:
             out[kind][key] = n
     return out

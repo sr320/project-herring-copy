@@ -109,6 +109,22 @@ def test_count_copies_split_hits_indels_and_repeats(tmp_path):
     assert "chr1:2001-3000" in c["sat"]["w"] and "chr1:1-1000" not in c["sat"]["w"]
 
 
+def test_count_copies_gene_pieces_one_locus_tandem_copies_two(tmp_path):
+    g, t = "g|LONG", "g|TAND"
+    rows = [
+        # a 30 kb gene aligned in three pieces, a 2 kb intronic deletion between two
+        paf(g, 30_000, 0, 10_000, "h1", 500_000, 9990, 10_000),
+        paf(g, 30_000, 10_000, 20_000, "h1", 510_000, 9990, 10_000),
+        paf(g, 30_000, 22_000, 30_000, "h1", 520_000, 7990, 8000),
+        # a 5 kb gene duplicated in tandem: two copies, end to end
+        paf(t, 5000, 0, 5000, "h1", 800_000, 5000, 5000),
+        paf(t, 5000, 0, 5000, "h1", 805_000, 4990, 5000),
+    ]
+    c = count_copies(gz(tmp_path / "g.paf.gz", rows), P)
+    assert c["g"]["LONG"] == 1
+    assert c["g"]["TAND"] == 2
+
+
 # ---------------------------------------------------------------- one fish end to end
 
 def windows(n=10):
