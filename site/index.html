@@ -92,6 +92,11 @@
   .phase.done .dot { border-color: var(--done); background: var(--done); }
   .phase.in_progress { border-color: var(--fill); }
   .phase p { margin: 6px 0 0; font-size: 13px; color: var(--text-secondary); }
+  .findings { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  .finding { padding: 14px 16px; min-width: 0; }
+  .finding h3 { margin: 0; font-size: 15px; }
+  .finding p { margin: 6px 0 0; font-size: 14px; color: var(--text-secondary); }
+  .finding .meta { margin-top: 8px; font-size: 12px; color: var(--text-muted); }
   .scroll { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; white-space: nowrap; }
@@ -159,6 +164,12 @@
   </header>
 
   <div class="tiles" id="tiles"></div>
+
+  <section aria-labelledby="h-findings" id="findings-section" hidden>
+    <h2 id="h-findings">Key findings</h2>
+    <p class="lede">What the work so far shows, newest first. Written by hand in <code>data/findings.yaml</code>; the tables below hold the full results.</p>
+    <ul class="findings" id="findings"></ul>
+  </section>
 
   <section aria-labelledby="h-phases">
     <h2 id="h-phases">Phases</h2>
@@ -260,6 +271,19 @@
   ];
   $("tiles").innerHTML = tiles.map((x) => `<div class="card tile"><div class="label">${esc(x.label)}</div>` +
     `<div class="value">${x.value}</div><div class="sub">${x.sub}</div></div>`).join("");
+
+  // --- Key findings
+  const phaseTitle = Object.fromEntries(data.phases.map((p) => [String(p.id), p.title]));
+  const findings = data.findings || [];
+  if (findings.length) {
+    $("findings-section").hidden = false;
+    $("findings").innerHTML = findings.map((f) => {
+      const day = f.date ? new Date(f.date + "T12:00:00").toLocaleDateString(undefined, { dateStyle: "medium" }) : "";
+      const meta = [f.phase ? `Phase ${esc(f.phase)}${phaseTitle[f.phase] ? ` · ${esc(phaseTitle[f.phase])}` : ""}` : "",
+                    esc(day), f.source ? `<a href="${esc(f.source)}">source</a>` : ""].filter(Boolean).join(" · ");
+      return `<li class="card finding"><h3>${esc(f.title)}</h3><p>${esc(f.text)}</p><div class="meta">${meta}</div></li>`;
+    }).join("");
+  }
 
   // --- Phases (status is a word and a marker, never color alone)
   const statusWord = { done: "done", in_progress: "in progress", not_started: "not started" };

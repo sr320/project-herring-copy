@@ -16,8 +16,8 @@ phases:
     note: Reference, align and copy number workflows built and tested. The 12 truth-set fish aligned by 2026-11-30 (99.7 % mapped, 22-32x). The 2026-11-30 pilot of 38 samples from four BioProjects ran without failures; copy number puts 93-98 % of BUSCO genes at 2 copies at 50-65x and 84-93 % at 3-5x, but PRJNA972458 (~2x) is usable only at the population level. Pacific fish aligned to the Kotzebue Sound assembly too (2026-12-01) map slightly more cleanly with the same copy number QC. All results on gannet.
   - id: "2"
     title: Validation
-    status: not_started
-    note: Truth set from the haplotype-resolved assemblies; downsampling to 15x, 5x and 2x.
+    status: in_progress
+    note: Truth set from the 14 fish with haplotype-resolved assemblies built on raven 2026-12-09; the 12 with Illumina reads downsampled to 15x, 5x and 2x, with copy number at each depth, the same day. The SV callers (CNVpytor, delly, Manta, SURVIVOR) are running on raven; the truvari benchmark and thresholds follow. Details in docs/validation.md.
   - id: "3"
     title: Scale-out
     status: in_progress
