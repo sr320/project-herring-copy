@@ -228,16 +228,21 @@ process VCF_PREP {
     script:
     """
     awk -v min=${params.min_chrom_len} 'BEGIN{OFS="\\t"} \$2>=min{print \$1,0,\$2}' ${fai} > big.bed
-    awk '\$2>=${params.min_chrom_len}{print "##contig=<ID="\$1",length="\$2">"}' ${fai} > contigs.txt
+    # Every reference sequence goes in the header (calls on small ones are
+    # dropped by -T below), and the input is made text first: BCF records
+    # name their contig by its index in the header, so a new header on a BCF
+    # misnames or loses them ("The CHROM is not defined").
+    awk '{print "##contig=<ID="\$1",length="\$2">"}' ${fai} > contigs.txt
+    bcftools view ${vcf} -Ov -o in.vcf
     # Header contigs from the reference (some callers omit them), then PASS
     # calls of DEL, DUP* and INS on big sequences, normalised by sv_normalise.awk.
-    bcftools view -h ${vcf} | grep -v '^##contig' > h.txt
+    bcftools view -h in.vcf | grep -v '^##contig' > h.txt
     { grep '^##fileformat' h.txt; cat contigs.txt; grep -v -e '^##fileformat' -e '^#CHROM' h.txt; grep '^#CHROM' h.txt; } > header.txt
     grep -q '##INFO=<ID=SVLEN' header.txt || sed -i '/^#CHROM/i ##INFO=<ID=SVLEN,Number=.,Type=Integer,Description="SV length">' header.txt
     grep -q '##INFO=<ID=END' header.txt || sed -i '/^#CHROM/i ##INFO=<ID=END,Number=1,Type=Integer,Description="End position">' header.txt
     grep -q '##INFO=<ID=SVTYPE' header.txt || sed -i '/^#CHROM/i ##INFO=<ID=SVTYPE,Number=1,Type=String,Description="SV type">' header.txt
     grep -q '##FORMAT=<ID=GT' header.txt || sed -i '/^#CHROM/i ##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">' header.txt
-    bcftools reheader -h header.txt ${vcf} -o rh.vcf
+    bcftools reheader -h header.txt in.vcf -o rh.vcf
     bcftools view -T big.bed -i 'FILTER="PASS" || FILTER="."' rh.vcf -Ou \\
         | bcftools view -i 'INFO/SVTYPE="DEL" || INFO/SVTYPE~"^DUP" || INFO/SVTYPE="INS"' -Ov \\
         | awk -F'\\t' -v OFS='\\t' -v min=${params.min_sv_size} -f ${normaliser} \\
