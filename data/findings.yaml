@@ -3,8 +3,8 @@
 # phase (an id from phases.yaml), date (YYYY-MM-DD), and optionally source:
 # a repository path (docs/validation.md) or a full URL.
 findings:
-  - title: Depth halved, copy number holds
-    text: Downsampled to 15x, the 12 truth-set fish keep 80-94 % of BUSCO genes at 1.5-2.5 copies, with genome median copy number 1.79-1.93. The 5x and 2x results follow.
+  - title: Copy number fades slowly with depth
+    text: "Downsampling the 12 truth-set fish lowers the share of BUSCO genes at 1.5-2.5 copies from 81-95 % at full depth (28-40x) to 80-94 % at 15x, 77-89 % at 5x and 70-80 % at 2x. Genome median copy number stays at 1.78-1.93 throughout."
     phase: "2"
     date: 2026-12-09
     source: docs/validation.md
