@@ -360,8 +360,37 @@ process CNVPYTOR {
     # no autosomes, no GC-correction table, and -his fails with IndexError.
     # Only chromosome-scale sequences are passed (-chrom), so all of them are
     # autosomes, none sex or mitochondrial.
+    # -call takes the distance to the nearest N (np.min over the 100 bp GC
+    # track) for each call; a call in the last bin of a chromosome can lie
+    # past that track, and np.min of the empty slice raises ValueError. Give
+    # such a call -1, CNVpytor's own value for "no GC data".
+    cat > cnv.py <<'EOF'
+import sys
+import numpy
+import cnvpytor.root
+from cnvpytor.genome import Genome
+from cnvpytor.__main__ import main
+
+Genome.check_resources = classmethod(lambda cls: True)
+Genome.is_autosome = classmethod(lambda cls, name: True)
+Genome.is_sex_chrom = classmethod(lambda cls, name: False)
+Genome.is_mt_chrom = classmethod(lambda cls, name: False)
+
+
+class _Numpy:
+    def __getattr__(self, name):
+        return getattr(numpy, name)
+
+    def min(self, a, *args, **kwargs):
+        return numpy.min(a, *args, **kwargs) if numpy.size(a) else -1
+
+
+cnvpytor.root.np = _Numpy()
+sys.argv = ["cnvpytor"] + sys.argv[1:]
+sys.exit(main())
+EOF
     cnv() {
-        python -c 'import sys; from cnvpytor.genome import Genome; Genome.check_resources = classmethod(lambda cls: True); Genome.is_autosome = classmethod(lambda cls, name: True); Genome.is_sex_chrom = classmethod(lambda cls, name: False); Genome.is_mt_chrom = classmethod(lambda cls, name: False); from cnvpytor.__main__ import main; sys.argv = ["cnvpytor"] + sys.argv[1:]; sys.exit(main())' "\$@"
+        python cnv.py "\$@"
     }
     chroms=\$(awk -v min=${params.min_chrom_len} '\$2>=min{print \$1}' ${fai} | tr '\\n' ' ')
     cnv -root s.pytor -rd ${cram} -T ${fasta} -chrom \$chroms -j ${task.cpus}
