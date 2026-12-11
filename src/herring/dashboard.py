@@ -5,6 +5,7 @@ it is assembled from:
 
 * data/mirror_projects.yaml                the BioProjects in scope, in mirror order
 * data/phases.yaml                         where each phase of PLAN.md stands
+* data/findings.yaml                       key findings so far, written by hand
 * metadata/ena-runs-*.tsv                  the committed ENA inventory: species, country
                                            and collection date of every run
 * ENA's read-run report (live)             FASTQ files and bytes each project will need
@@ -41,6 +42,21 @@ EARLIEST_YEAR = 1970   # dates before this are counted, not plotted (one run say
 def load_phases(repo: Path) -> list[dict]:
     path = Path(repo) / "data" / "phases.yaml"
     return (yaml.safe_load(path.read_text()) or {}).get("phases", []) if path.exists() else []
+
+
+def load_findings(repo: Path, repo_url: str = "") -> list[dict]:
+    """Key findings from data/findings.yaml, newest first; a repository path in
+    `source` becomes a link to that file on GitHub."""
+    path = Path(repo) / "data" / "findings.yaml"
+    items = (yaml.safe_load(path.read_text()) or {}).get("findings", []) if path.exists() else []
+    out = []
+    for f in items:
+        src = str(f.get("source") or "")
+        if src and not src.startswith(("http://", "https://")) and repo_url:
+            src = f"{repo_url.rstrip('/')}/blob/main/{src}"
+        out.append({"title": f["title"], "text": f.get("text", ""), "phase": str(f.get("phase", "")),
+                    "date": str(f.get("date", "")), "source": src or None})
+    return sorted(out, key=lambda f: f["date"], reverse=True)
 
 
 def load_inventory(repo: Path) -> list[dict]:
@@ -315,6 +331,7 @@ def build(repo: Path, *, wanted: dict[str, list[dict] | None], ledgers: dict[str
         "ena_available": all(wanted.get(p["accession"]) is not None for p in cfg["projects"]),
         "mirror_available": ledgers is not None,
         "phases": phases,
+        "findings": load_findings(repo, repo_url),
         "projects": projects,
         "time": sampling_through_time(rows, cfg),
         "results_available": summary is not None,

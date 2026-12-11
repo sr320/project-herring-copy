@@ -28,6 +28,11 @@ def repo(tmp_path):
     (r / "metadata").mkdir()
     shutil.copy(REPO_ROOT / "data" / "data_host.yaml", r / "data")
     shutil.copy(REPO_ROOT / "data" / "phases.yaml", r / "data")
+    (r / "data" / "findings.yaml").write_text(
+        "findings:\n"
+        "  - {title: Old, text: a, phase: '1', date: 2026-11-01, source: docs/validation.md}\n"
+        "  - {title: New, text: b, phase: '2', date: 2026-12-01, source: 'https://example.org/x'}\n"
+        "  - {title: Bare, text: c, phase: '2', date: 2026-11-15}\n")
     (r / "data" / "mirror_projects.yaml").write_text(
         "library_strategies: [WGS]\nplatforms: [ILLUMINA]\nlibrary_sources: [GENOMIC]\ntaxids: [7950, 30724]\n"
         "projects:\n  - accession: PRJA\n    note: a\n  - accession: PRJB\n    note: b\n")
@@ -75,6 +80,10 @@ def test_build_counts_only_in_scope_runs_from_newest_inventory(repo):
     assert data["ena_available"] and data["mirror_available"]
     assert a["mirror_url"] == "https://host/x/raw/PRJA/"
     assert [p["id"] for p in data["phases"]][:2] == ["0", "0b"]
+    f = data["findings"]
+    assert [x["title"] for x in f] == ["New", "Bare", "Old"]
+    assert f[0]["source"] == "https://example.org/x" and f[1]["source"] is None
+    assert f[2]["source"].endswith("/blob/main/docs/validation.md") and f[2]["date"] == "2026-11-01"
 
 
 def test_mirror_progress_and_state(repo):
