@@ -363,6 +363,8 @@ process CNVPYTOR {
     cnv -root s.pytor -gc ${fasta}
     cnv -root s.pytor -his ${bins} -j ${task.cpus}
     cnv -root s.pytor -partition ${bins} -j ${task.cpus}
+    # -view prints the calls stored by -call; without it the VCF is a header.
+    cnv -root s.pytor -call ${bins} -j ${task.cpus}
     for b in ${bins}; do
         out=${meta.sample_id}.cnvpytor\$(( b / 1000 ))k.vcf
         printf 'set print_filename %s\\nprint calls\\n' "\$out" | cnv -root s.pytor -view \$b
