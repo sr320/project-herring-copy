@@ -350,8 +350,13 @@ process CNVPYTOR {
     # CNVpytor exits (status 0, nothing done) unless the human reference
     # resources of `cnvpytor -download` exist; a read-only container cannot
     # fetch them and herring does not use them, so skip that check.
+    # Without a known reference, CNVpytor calls a chromosome an autosome only
+    # if its name lacks "NC", which excludes every RefSeq accession (NC_…):
+    # no autosomes, no GC-correction table, and -his fails with IndexError.
+    # Only chromosome-scale sequences are passed (-chrom), so all of them are
+    # autosomes, none sex or mitochondrial.
     cnv() {
-        python -c 'import sys; from cnvpytor.genome import Genome; Genome.check_resources = classmethod(lambda cls: True); from cnvpytor.__main__ import main; sys.argv = ["cnvpytor"] + sys.argv[1:]; sys.exit(main())' "\$@"
+        python -c 'import sys; from cnvpytor.genome import Genome; Genome.check_resources = classmethod(lambda cls: True); Genome.is_autosome = classmethod(lambda cls, name: True); Genome.is_sex_chrom = classmethod(lambda cls, name: False); Genome.is_mt_chrom = classmethod(lambda cls, name: False); from cnvpytor.__main__ import main; sys.argv = ["cnvpytor"] + sys.argv[1:]; sys.exit(main())' "\$@"
     }
     chroms=\$(awk -v min=${params.min_chrom_len} '\$2>=min{print \$1}' ${fai} | tr '\\n' ' ')
     cnv -root s.pytor -rd ${cram} -T ${fasta} -chrom \$chroms -j ${task.cpus}
