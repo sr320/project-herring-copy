@@ -62,6 +62,14 @@ mapped back to each haplotype with all secondary hits (`-N 50`).
   - No copies, but the haplotype has aligned sequence over at least half the
     window: minimap2 couldn't place the query, usually a repeat it can't seed.
   - Genes under 1 kb (tRNAs and similar), which are too short to align as queries.
+- **Redundant contigs:** a contig counts for nothing if at least 80% of the
+  reference it spans is already covered by longer contigs of the same
+  haplotype. These are leftover haplotigs, duplicate pieces of one haplotype
+  that the assembler didn't purge. Counted, they look like extra copies.
+  Before this rule, 97% of the extra copies in BS1 sat on such contigs
+  (median 43 kb in hap1, 74 kb in hap2), and depth saw almost none of them
+  (median depth copy number 1.90). The rule sets aside 13–34 Mb per fish in
+  hap1 and 6.5–22 Mb in hap2. The 50-hit limit still counts every hit.
 
 No copies over sequence the haplotype lacks is a deletion (0). Truth copy
 number is hap1 + hap2 where both haplotypes are known; elsewhere it is NA and
@@ -70,7 +78,7 @@ the window isn't scored.
 On the 14 fish:
 
 - 71–77% of windows are known in both haplotypes.
-- Of those, 82–87% are at copy number 2. Most of the rest are dispersed repeats
+- Of those, 87–88% are at copy number 2. Most of the rest are dispersed repeats
   at 3 or more copies.
 - About 22,000 genes per fish are known, 90% of them at copy number 2.
 
@@ -123,6 +131,71 @@ and breakpoints within 1 kb, or within one bin for CNVpytor.
 which every larger bin with truth events reaches recall and precision ≥ 0.8.
 For the depth tier the criteria are sensitivity ≥ 0.8 and false positive rate
 ≤ 0.05. These thresholds are the ones PLAN.md 3.4 uses.
+
+A block size or bin counts only if it has at least 20 truth-altered blocks
+(summed over fish for the individual tier) or 20 truth events (`min_truth`).
+Otherwise it reads "too few truth blocks" or "too few truth events".
+`n_truth` gives the count behind each pass.
+
+## Results (PRJNA1023520, 12 fish, 2026-12-12)
+
+**No size or depth meets the targets.** `thresholds.tsv` has no pass for
+either tier: "none tested" for every individual-tier and caller row, and "too
+few truth blocks" for every pool row. The pool reaches sensitivity 1.0 at
+10 kb, but on only 2 truth-altered blocks.
+
+**Depth tier, individual fish (mean of 12, MAPQ 0).**
+
+| Depth | 1 kb sensitivity (gain / loss) | 1 kb FPR | 1 kb precision | 10 kb sensitivity | 10 kb FPR | Genes sensitivity / FPR / precision |
+|---|---|---|---|---|---|---|
+| full (28–40x) | 0.30 (0.15 / 0.59) | 0.16 | 0.035 | 0.11 | 0.027 | 0.37 / 0.08 / 0.26 |
+| 15x | 0.30 (0.16 / 0.59) | 0.21 | 0.027 | 0.11 | 0.030 | 0.37 / 0.09 / 0.25 |
+| 5x | 0.33 (0.19 / 0.59) | 0.34 | 0.017 | 0.11 | 0.048 | 0.38 / 0.12 / 0.20 |
+| 2x | 0.36 (0.24 / 0.58) | 0.50 | 0.013 | 0.15 | 0.098 | 0.39 / 0.19 / 0.14 |
+
+- About 2% of scored 1 kb windows are truth-altered: 83,084 across the 12
+  fish, against 6–7 million at copy number 2.
+- Even a low FPR therefore gives low precision. At 1 kb and full depth, about
+  1 in 30 windows called altered is altered in the truth.
+- Sensitivity rises slightly as depth falls only because noisier estimates
+  cross the 0.5 cutoff more often. The FPR rises much faster.
+- No 100 kb block is truth-altered, so 100 kb isn't scored.
+- Losses are found about four times as often as gains.
+- Pooled over the 12 fish at 1 kb: sensitivity 0.45 with FPR 0.08 at full
+  depth, and 0.43 with 0.13 at 2x.
+
+**Calls tier (recall / precision, summed over fish).**
+
+| Caller, DEL | full | 15x | 5x | 2x |
+|---|---|---|---|---|
+| Manta, all sizes | 0.33 / 0.66 | 0.19 / 0.71 | 0.03 / 0.78 | 0.00 / 0.71 |
+| Manta, 1–10 kb | 0.52 / 0.67 | 0.43 / 0.73 | 0.12 / 0.81 | 0.00 / 0.63 |
+| delly, all sizes | 0.24 / 0.70 | 0.18 / 0.74 | 0.06 / 0.78 | 0.01 / 0.80 |
+| delly, 1–10 kb | 0.66 / 0.52 | 0.58 / 0.59 | 0.35 / 0.71 | 0.10 / 0.77 |
+| merged, all sizes | 0.18 / 0.77 | 0.12 / 0.81 | 0.02 / 0.85 | 0.00 / 0.81 |
+
+- Truth events are mostly small: 557,000 of 585,000 deletions and 635,000 of
+  710,000 gains are 50 bp–1 kb.
+- 10–100 kb has 440 deletions and 2,531 gains. There are no deletions of
+  100 kb or more, and only 14 gains.
+- Gains (DUP or INS) are rarely recovered by any caller at any depth: recall
+  ≤ 0.14, mostly Manta insertions under 1 kb.
+- CNVpytor recalls almost nothing at either bin size. Its best is 11% of
+  10–100 kb deletions at full depth, with precision 0.12.
+
+**What this means for phases 3–4.**
+
+- Deletions of 1–10 kb at 15x or more are the events read calls recover best:
+  about half of them, at precision 0.6–0.7.
+- Below 5x, read-based calls recover almost nothing.
+- Per-window depth copy number in single fish is too noisy at 1 kb to call
+  events. At 10 kb it is cleaner (FPR ≤ 0.05 down to 5x) but recovers only
+  about a tenth of the truth, and there are few events of that size to test.
+- Copy number is therefore best used where noise averages out: means over
+  genes, larger regions or populations, rather than single-fish calls.
+- One caveat: the truth comes from minimap2 placements of 1 kb windows. It
+  counts dispersed repeat copies that depth may not separate, so some of the
+  shortfall may lie in the truth, not the reads.
 
 ## Testing
 
