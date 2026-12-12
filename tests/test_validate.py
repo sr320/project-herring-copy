@@ -85,7 +85,7 @@ def make_results(tmp: Path, n=40):
 def test_run_validate(tmp_path):
     make_results(tmp_path)
     doc = run_validate(tmp_path, ACC, {"F1": "S1", "F2": "S2"}, "PRJX", [2],
-                       ValidateParams(blocks=(1, 10)), log=lambda m: None)
+                       ValidateParams(blocks=(1, 10), min_truth=1), log=lambda m: None)
     out = tmp_path / "validation"
     for name in ("depth_tier.tsv", "genes.tsv", "calls.tsv", "thresholds.tsv", "validation.json"):
         assert (out / name).exists()
@@ -114,6 +114,18 @@ def test_run_validate(tmp_path):
     assert thr[("calls", "full", "", "delly")] == "10-100kb"
     assert json.loads((out / "validation.json").read_text())["sets"] == ["PRJX", "PRJX-ds2x"]
 
+
+
+def test_thresholds_need_enough_truth(tmp_path):
+    make_results(tmp_path)
+    doc = run_validate(tmp_path, ACC, {"F1": "S1", "F2": "S2"}, "PRJX", [2],
+                       ValidateParams(blocks=(1, 10), min_truth=30), log=lambda m: None)
+    thr = {(t["tier"], t["depth"], t["mapq"], t["caller"]): t for t in doc["thresholds"]}
+    ind = thr[("depth (individual)", "full", "q0", "copynumber")]
+    assert ind["min_size"] == "1 kb" and ind["n_truth"] == 40      # 20 per fish, summed
+    pool = thr[("depth (pseudo-pool)", "full", "q0", "copynumber")]
+    assert pool["min_size"] == "too few truth blocks" and pool["n_truth"] is None
+    assert thr[("calls", "full", "", "delly")]["min_size"] == "too few truth events"
 
 def test_run_validate_needs_truth(tmp_path):
     with pytest.raises(ValidateError, match="truthset-cn"):
