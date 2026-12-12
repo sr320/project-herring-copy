@@ -16,6 +16,9 @@ and writes ``validation/``:
   bin, summed over fish.
 * ``thresholds.tsv``  the smallest block size (depth tier) and SV size bin
   (callers) that meet the targets, per depth: PLAN.md 3.5's fixed thresholds.
+  A block size or bin counts only if it holds at least ``min_truth``
+  truth-altered blocks (summed over fish for the individual tier) or truth
+  events; ``n_truth`` gives the count behind each pass.
 * ``validation.json`` all of the above with the parameters.
 
 **Depth tier.** Consecutive windows are grouped into blocks of 1, 10 and 100
@@ -60,6 +63,7 @@ class ValidateParams:
     max_fpr: float = 0.05
     min_recall: float = 0.8
     min_precision: float = 0.8
+    min_truth: int = 20          # truth-altered blocks (depth) or truth events (calls) a pass needs
     tiers: tuple = (0, 20)
     callers: tuple = field(default=("cnvpytor1k", "cnvpytor10k", "delly", "manta", "merged"))
 
@@ -263,6 +267,19 @@ def calls_tier(results: Path, sets: list[str], bioproject: str, p: ValidateParam
 
 # ---------------------------------------------------------------- thresholds
 
+def _first_pass(d: dict, p: ValidateParams) -> tuple[str, int | None]:
+    """Smallest block size whose (sensitivity, FPR, n_truth) meets the targets."""
+    thin = False
+    for kb, (s, f, n) in sorted(d.items()):
+        if s is None or f is None or s < p.min_sensitivity or f > p.max_fpr:
+            continue
+        if n < p.min_truth:
+            thin = True
+            continue
+        return f"{kb} kb", n
+    return ("too few truth blocks" if thin else "none tested"), None
+
+
 def thresholds(win_rows: list[dict], call_rows: list[dict], p: ValidateParams) -> list[dict]:
     out = []
     pooled = defaultdict(list)
@@ -273,40 +290,44 @@ def thresholds(win_rows: list[dict], call_rows: list[dict], p: ValidateParams) -
     for (depth, tier, kb), rs in pooled.items():
         sens = _mean([x["sensitivity"] for x in rs])
         fpr = _mean([x["fpr"] for x in rs])
-        by_depth[(depth, tier)][kb] = (sens, fpr)
+        by_depth[(depth, tier)][kb] = (sens, fpr, sum(x["truth_altered"] for x in rs))
+    crit = f"sensitivity >= {p.min_sensitivity}, FPR <= {p.max_fpr}, >= {p.min_truth} truth-altered blocks"
     for (depth, tier), d in sorted(by_depth.items()):
-        ok = [kb for kb, (s, f) in sorted(d.items()) if s is not None and f is not None
-              and s >= p.min_sensitivity and f <= p.max_fpr]
+        size, n = _first_pass(d, p)
         out.append({"tier": "depth (individual)", "depth": depth, "mapq": tier, "caller": "copynumber",
-                    "class": "any", "min_size": f"{ok[0]} kb" if ok else "none tested",
-                    "criterion": f"mean sensitivity >= {p.min_sensitivity}, FPR <= {p.max_fpr}"})
+                    "class": "any", "min_size": size, "n_truth": n,
+                    "criterion": f"mean {crit} (summed over fish)"})
     pools = defaultdict(dict)
     for r in win_rows:
         if r["fish"].startswith("POOL") and r.get("blocks"):
-            pools[(r["depth"], r["tier"])][r["block_kb"]] = (r.get("sensitivity"), r.get("fpr"))
+            pools[(r["depth"], r["tier"])][r["block_kb"]] = (r.get("sensitivity"), r.get("fpr"), r["truth_altered"])
     for (depth, tier), d in sorted(pools.items()):
-        ok = [kb for kb, (s, f) in sorted(d.items()) if s is not None and f is not None
-              and s >= p.min_sensitivity and f <= p.max_fpr]
+        size, n = _first_pass(d, p)
         out.append({"tier": "depth (pseudo-pool)", "depth": depth, "mapq": tier, "caller": "copynumber",
-                    "class": "any", "min_size": f"{ok[0]} kb" if ok else "none tested",
-                    "criterion": f"sensitivity >= {p.min_sensitivity}, FPR <= {p.max_fpr}"})
+                    "class": "any", "min_size": size, "n_truth": n, "criterion": crit})
     grid = defaultdict(dict)
     for r in call_rows:
         if r["size_bin"] != "all":
-            grid[(r["depth"], r["caller"], r["class"])][r["size_bin"]] = (r["recall"], r["precision"])
+            grid[(r["depth"], r["caller"], r["class"])][r["size_bin"]] = (
+                r["recall"], r["precision"], r["tp_base"] + r["fn"])
     order = [name for _, _, name in SIZE_BINS]
     for (depth, caller, cls), d in sorted(grid.items()):
-        first = None
+        # a bin with fewer than min_truth truth events is no evidence either way
+        ev = {k: v for k, v in d.items() if v[0] is not None and v[2] >= p.min_truth}
+        thin = any(v[0] is not None and v[2] < p.min_truth for v in d.values())
+        first, n = None, None
         for i, name in enumerate(order):
-            if not d.get(name) or d[name][0] is None:       # no truth events of this size: no evidence
+            if name not in ev:
                 continue
-            rest = [d.get(n) for n in order[i:] if d.get(n) and d[n][0] is not None]
-            if rest and all(rc >= p.min_recall and (pr is None or pr >= p.min_precision) for rc, pr in rest):
-                first = name
+            rest = [ev[x] for x in order[i:] if x in ev]
+            if all(rc >= p.min_recall and (pr is None or pr >= p.min_precision) for rc, pr, _ in rest):
+                first, n = name, ev[name][2]
                 break
         out.append({"tier": "calls", "depth": depth, "mapq": "", "caller": caller, "class": cls,
-                    "min_size": first or "none tested",
-                    "criterion": f"recall >= {p.min_recall} and precision >= {p.min_precision} in this and every larger bin"})
+                    "min_size": first or ("too few truth events" if thin and not ev else "none tested"),
+                    "n_truth": n,
+                    "criterion": (f"recall >= {p.min_recall} and precision >= {p.min_precision} in this and every "
+                                  f"larger bin with >= {p.min_truth} truth events")})
     return out
 
 

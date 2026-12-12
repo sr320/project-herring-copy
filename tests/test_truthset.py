@@ -18,6 +18,7 @@ from herring.truthset import (
     fetch_truthset,
     load_truthset,
     read_validation_sheet,
+    redundant_contigs,
     resolved_intervals,
     truth_for_fish,
     window_key,
@@ -138,6 +139,46 @@ def test_count_copies_gene_pieces_one_locus_tandem_copies_two(tmp_path):
 def windows(n=10):
     start = np.arange(n) * 1000
     return Windows(["chr1"] * n, start, start + 1000, np.full(n, 0.4), np.zeros(n), np.ones(n), {"chr1": n * 1000})
+
+
+def test_redundant_contigs_shorter_overlapping_contigs_set_aside(tmp_path):
+    bed = gz(tmp_path / "b.bed.gz", [
+        "chr1\t0\t10000\tbig\t60\t+",
+        "chr1\t2000\t4000\thaplotig\t0\t+",          # wholly inside big, any MAPQ
+        "chr1\t9000\t15000\toverlap\t60\t+",         # 1 kb of 6 covered: kept
+        "chr1\t9500\t14500\tinner\t60\t+",           # inside overlap (a kept contig)
+        "chr2\t0\t3000\tsplit\t60\t+",              # 3 kb on chr2, 1 kb of it in big: 25%
+        "chr1\t500\t1500\tsplit\t60\t+",
+    ])
+    red = redundant_contigs(bed, P)
+    assert red == {"haplotig": 2000, "inner": 5000}
+    assert redundant_contigs(bed, TruthParams(redundant_cov=1.01)) == {}
+
+
+def test_truth_for_fish_ignores_redundant_contigs(tmp_path):
+    w = windows()
+    d = tmp_path / "truthset" / "F1"
+    acc = "TEST"
+    # both haplotypes span windows 0-9 on one contig; hap1 also has a 2 kb
+    # haplotig over windows 2-3, which carries a second copy of each.
+    blocks = {1: ["chr1\t0\t10000\tc1\t60\t+", "chr1\t2000\t4000\tdup\t60\t+"],
+              2: ["chr1\t0\t10000\tc9\t60\t+"]}
+    keys = [window_key("chr1", i * 1000, i * 1000 + 1000) for i in range(10)]
+    for h, rows in blocks.items():
+        gz(d / f"F1.hap{h}.{acc}.blocks.bed.gz", rows)
+        gz(d / f"F1.hap{h}.{acc}.aligned.bed.gz", rows)
+        contig = "c1" if h == 1 else "c9"
+        hits = [paf(f"w|{k}", 1000, 0, 1000, contig, i * 1000, 1000, 1000) for i, k in enumerate(keys)]
+        if h == 1:
+            hits += [paf(f"w|{keys[i]}", 1000, 0, 1000, "dup", (i - 2) * 1000, 1000, 1000) for i in (2, 3)]
+        gz(d / f"F1.hap{h}.{acc}.copies.paf.gz", hits)
+
+    qc = truth_for_fish("F1", tmp_path / "truthset", acc, w, [], P)
+
+    with gzip.open(d / f"F1.{acc}.w1000.truth_cn.tsv.gz", "rt") as fh:
+        assert [r["cn"] for r in csv.DictReader(fh, delimiter="\t")] == ["2"] * 10
+    assert qc["redundant_contigs_hap1"] == 1 and qc["redundant_bp_hap1"] == 2000
+    assert qc["redundant_contigs_hap2"] == 0
 
 
 def test_truth_for_fish(tmp_path):
