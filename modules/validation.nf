@@ -548,11 +548,16 @@ process TRUVARI {
     script:
     def refdist = meta.caller.startsWith('cnvpytor') ? (meta.caller.replaceAll(/\D/, '') as int) * 1000 : params.truvari_refdist
     def typeignore = meta.cls == 'GAIN' ? '--typeignore' : ''
+    // SURVIVOR's merged VCF has one sample column per caller, and truvari
+    // reads the first; it is ./. wherever that caller missed the event, so
+    // `--no-ref a` would drop those calls (on CNVpytor's column, nearly all).
+    // For merged calls only the truth's genotypes are filtered.
+    def noref = meta.caller == 'merged' ? 'b' : 'a'
     """
     truvari bench -b ${truth} -c ${calls} --includebed ${bed} -o out \\
         --pctseq 0 --pctsize ${params.truvari_pctsize} --pctovl ${params.truvari_pctovl} --refdist ${refdist} --chunksize ${Math.max(refdist, 1000)} \\
         --sizemin ${params.min_sv_size} --sizefilt ${params.min_sv_size} --sizemax ${params.truvari_sizemax} \\
-        --passonly --no-ref a ${typeignore}
+        --passonly --no-ref ${noref} ${typeignore}
     """
 
     stub:
