@@ -18,6 +18,15 @@ Three steps, the middle one in Nextflow:
 3. ``herring truthset-cn`` (this module) turns blocks and copy hits into a
    diploid copy number per window and per gene:
 
+   * **Redundant contigs** are set aside first. A contig whose reference span
+     (its alignment blocks, any MAPQ) is at least ``redundant_cov`` covered by
+     longer contigs of the same haplotype repeats sequence the haplotype
+     already has: an unpurged haplotig or a duplicated assembly fragment, not
+     an extra copy (short reads see two copies there). Its blocks, aligned
+     sequence and copy hits are all ignored. Contigs are taken longest first
+     (by aligned reference bases), so of two overlapping contigs the shorter
+     one is set aside. A real duplication carried only on such a contig is lost
+     with it; tandem copies within a contig still count.
    * A haplotype **resolves** a reference interval when one of its contigs
      aligns across it: inside an aligned block, or between two consecutive
      blocks of the same contig, on the same chromosome and strand, less than
@@ -99,6 +108,7 @@ class TruthParams:
     min_present: float = 0.5         # aligned fraction above which no copies is unknown, not a deletion
     min_gene_len: int = 1000
     copies_max: int = 50             # workflows/truthset's minimap2 -N: more hits than this is a truncated repeat
+    redundant_cov: float = 0.8       # a contig this much covered by longer contigs of its haplotype is set aside
 
 
 # ---------------------------------------------------------------- registry and fetch
@@ -254,17 +264,56 @@ def merge_intervals(iv: list[tuple[int, int]]) -> tuple[np.ndarray, np.ndarray]:
     return np.array(starts, dtype=np.int64), np.array(ends, dtype=np.int64)
 
 
-def resolved_intervals(blocks_bed: Path, p: TruthParams) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+def redundant_contigs(blocks_bed: Path, p: TruthParams) -> dict[str, int]:
+    """Contigs of one haplotype set aside as redundant: {contig: aligned reference bases}.
+
+    Contigs are taken longest first (aligned reference bases, then name); one is
+    redundant when longer, kept contigs already cover ``redundant_cov`` of its
+    reference span.
+    """
+    by_contig: dict[str, list[tuple[str, int, int]]] = defaultdict(list)
+    with _open(blocks_bed) as fh:
+        for line in fh:
+            f = line.rstrip("\n").split("\t")
+            if len(f) < 4:
+                continue
+            by_contig[f[3]].append((f[0], int(f[1]), int(f[2])))
+    spans = {}
+    for contig, iv in by_contig.items():
+        per = defaultdict(list)
+        for c, s, e in iv:
+            per[c].append((s, e))
+        spans[contig] = {c: merge_intervals(x) for c, x in per.items()}
+    size = {k: sum(int((e - s).sum()) for s, e in v.values()) for k, v in spans.items()}
+    kept: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    kept_merged: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    out = {}
+    for contig in sorted(spans, key=lambda k: (-size[k], k)):
+        covered = 0
+        for c, (s, e) in spans[contig].items():
+            if c in kept_merged:
+                covered += float(((e - s) * covered_fraction(kept_merged, c, s, e)).sum())
+        if size[contig] and covered >= p.redundant_cov * size[contig]:
+            out[contig] = size[contig]
+            continue
+        for c, (s, e) in spans[contig].items():
+            kept[c].extend(zip(s.tolist(), e.tolist(), strict=True))
+            kept_merged[c] = merge_intervals(kept[c])
+    return out
+
+
+def resolved_intervals(blocks_bed: Path, p: TruthParams, skip=frozenset()) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     """Reference intervals one haplotype spans: its alignment blocks plus bridged gaps.
 
     ``blocks_bed`` is ``bedtools bamtobed`` of the haplotype's primary and
-    supplementary alignments: chrom start end contig mapq strand.
+    supplementary alignments: chrom start end contig mapq strand. Contigs in
+    ``skip`` (redundant) are ignored.
     """
     by_pair: dict[tuple[str, str], list[tuple[int, int]]] = defaultdict(list)
     with _open(blocks_bed) as fh:
         for line in fh:
             f = line.rstrip("\n").split("\t")
-            if len(f) < 5 or int(f[4]) < p.min_block_mapq:
+            if len(f) < 5 or int(f[4]) < p.min_block_mapq or f[3] in skip:
                 continue
             by_pair[(f[0], f[3], f[5] if len(f) > 5 else ".")].append((int(f[1]), int(f[2])))
     per_chrom: dict[str, list[tuple[int, int]]] = defaultdict(list)
@@ -281,13 +330,14 @@ def resolved_intervals(blocks_bed: Path, p: TruthParams) -> dict[str, tuple[np.n
     return {c: merge_intervals(iv) for c, iv in per_chrom.items()}
 
 
-def aligned_intervals(aligned_bed: Path, p: TruthParams) -> dict[str, tuple[np.ndarray, np.ndarray]]:
-    """Merged reference intervals where one haplotype has aligned sequence (MAPQ >= min_block_mapq)."""
+def aligned_intervals(aligned_bed: Path, p: TruthParams, skip=frozenset()) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Merged reference intervals where one haplotype has aligned sequence (MAPQ >= min_block_mapq),
+    contigs in ``skip`` aside."""
     per_chrom: dict[str, list[tuple[int, int]]] = defaultdict(list)
     with _open(aligned_bed) as fh:
         for line in fh:
             f = line.rstrip("\n").split("\t")
-            if len(f) < 5 or int(f[4]) < p.min_block_mapq:
+            if len(f) < 5 or int(f[4]) < p.min_block_mapq or f[3] in skip:
                 continue
             per_chrom[f[0]].append((int(f[1]), int(f[2])))
     return {c: merge_intervals(iv) for c, iv in per_chrom.items()}
@@ -333,8 +383,8 @@ def parse_query(name: str) -> tuple[str, str]:
     return kind, key
 
 
-def count_copies(paf: Path, p: TruthParams) -> dict:
-    """Copies of each window and gene in one haplotype.
+def count_copies(paf: Path, p: TruthParams, skip=frozenset()) -> dict:
+    """Copies of each window and gene in one haplotype; hits on contigs in ``skip`` are ignored.
 
     {'w': Counter(window key -> copies), 'g': Counter(gene_id -> copies),
      'sat': {'w': set(keys), 'g': set(gene_ids)}}: queries with more than
@@ -350,6 +400,8 @@ def count_copies(paf: Path, p: TruthParams) -> dict:
                 continue
             kind, key = parse_query(f[0])
             nhits[(kind, key)] += 1
+            if f[5] in skip:
+                continue
             qlen, qs, qe = int(f[1]), int(f[2]), int(f[3])
             ts, te, matches = int(f[7]), int(f[8]), int(f[9])
             span = min(qe - qs, te - ts)
@@ -426,9 +478,10 @@ def truth_for_fish(fish: str, truth_dir: Path, acc: str, windows, genes: list[tu
     slices = windows.chrom_slices()
     hap = {}
     for h in (1, 2):
-        res = resolved_intervals(ins[f"blocks{h}"], p)
-        ali = aligned_intervals(ins[f"aligned{h}"], p)
-        cop = count_copies(ins[f"copies{h}"], p)
+        red = redundant_contigs(ins[f"blocks{h}"], p)
+        res = resolved_intervals(ins[f"blocks{h}"], p, skip=red)
+        ali = aligned_intervals(ins[f"aligned{h}"], p, skip=red)
+        cop = count_copies(ins[f"copies{h}"], p, skip=red)
         wres = np.zeros(len(windows.chrom), dtype=bool)
         wali = np.zeros(len(windows.chrom))
         for c, sl in slices.items():
@@ -447,7 +500,8 @@ def truth_for_fish(fish: str, truth_dir: Path, acc: str, windows, genes: list[tu
                   and not (cop["g"].get(g[3], 0) == 0 and covered_fraction(ali, g[0], gs, ge)[0] >= p.min_present))
             gres.append(ok)
         hap[h] = {"wsat": int(sat.sum()), "wunplaced": int((unplaced & ~sat).sum()), "wres": wres, "wcopies": wcopies, "gres": gres, "gcopies": [cop["g"].get(g[3], 0) for g in genes],
-                  "resolved_bp": int(sum(int((e - s).sum()) for s, e in res.values()))}
+                  "resolved_bp": int(sum(int((e - s).sum()) for s, e in res.values())),
+                  "redundant_contigs": len(red), "redundant_bp": int(sum(red.values()))}
 
     both = hap[1]["wres"] & hap[2]["wres"]
     cn = np.where(both, hap[1]["wcopies"] + hap[2]["wcopies"], -1)
@@ -477,6 +531,8 @@ def truth_for_fish(fish: str, truth_dir: Path, acc: str, windows, genes: list[tu
           "windows_repeat_hap1": hap[1]["wsat"], "windows_repeat_hap2": hap[2]["wsat"],
           "windows_unplaced_hap1": hap[1]["wunplaced"], "windows_unplaced_hap2": hap[2]["wunplaced"],
           "resolved_bp_hap1": hap[1]["resolved_bp"], "resolved_bp_hap2": hap[2]["resolved_bp"],
+          "redundant_contigs_hap1": hap[1]["redundant_contigs"], "redundant_contigs_hap2": hap[2]["redundant_contigs"],
+          "redundant_bp_hap1": hap[1]["redundant_bp"], "redundant_bp_hap2": hap[2]["redundant_bp"],
           "window_cn_spectrum": {str(k): v for k, v in sorted(spectrum.items())},
           "window_frac_cn2": (spectrum.get(2, 0) / sum(spectrum.values())) if spectrum else None,
           "genes": len(genes), "genes_resolved_both": sum(1 for x in gcn if x is not None),
@@ -511,7 +567,7 @@ def run_truthset(results: Path, acc: str, ref_dir: Path, fish: list[str], *, for
         out.append(q)
     summary = truth_dir / f"truthset.{acc}.truth_qc.tsv"
     cols = ["fish", "windows", "windows_resolved_both", "window_frac_cn2", "genes_resolved_both",
-            "resolved_bp_hap1", "resolved_bp_hap2"]
+            "resolved_bp_hap1", "resolved_bp_hap2", "redundant_bp_hap1", "redundant_bp_hap2"]
     _write_rows(summary, cols, ([q.get(c) for c in cols] for q in out), gz=False)
     return out
 
