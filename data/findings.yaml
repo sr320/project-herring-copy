@@ -3,13 +3,23 @@
 # phase (an id from phases.yaml), date (YYYY-MM-DD), and optionally source:
 # a repository path (docs/validation.md) or a full URL.
 findings:
+  - title: No size or depth meets the validation targets
+    text: "Against the 12 assembled fish, single-fish depth copy number finds 30 % of altered 1 kb windows (59 % of losses, 15 % of gains) with a false positive rate of 0.16 at full depth, rising to 0.50 at 2x. At 10 kb the FPR is 0.03, but sensitivity is 0.11. No block size or SV size bin reaches the targets (0.8 sensitivity, FPR 0.05, or recall and precision 0.8)."
+    phase: "2"
+    date: 2026-12-12
+    source: docs/validation.md
+  - title: Read calls find deletions of 1-10 kb, not gains
+    text: "Manta and delly recover 52-66 % of 1-10 kb deletions at full depth (precision 0.52-0.67) and 43-58 % at 15x, but 12-35 % at 5x and at most 10 % at 2x. Gains are almost never recovered (recall at most 0.14), and CNVpytor recalls close to nothing."
+    phase: "2"
+    date: 2026-12-12
+    source: docs/validation.md
   - title: Copy number fades slowly with depth
     text: "Downsampling the 12 truth-set fish lowers the share of BUSCO genes at 1.5-2.5 copies from 81-95 % at full depth (28-40x) to 80-94 % at 15x, 77-89 % at 5x and 70-80 % at 2x. Genome median copy number stays at 1.78-1.93 throughout."
     phase: "2"
     date: 2026-12-09
     source: docs/validation.md
   - title: Assemblies give a truth set
-    text: Across the 14 fish with two haplotype assemblies, 71-77 % of 1 kb windows are known in both haplotypes, and 82-87 % of those are at copy number 2. About 22,000 genes per fish are known, 90 % at copy number 2.
+    text: Across the 14 fish with two haplotype assemblies, 71-77 % of 1 kb windows are known in both haplotypes, and 87-88 % of those are at copy number 2 once leftover haplotigs (6.5-34 Mb per haplotype) are set aside. About 22,000 genes per fish are known, 90 % at copy number 2.
     phase: "2"
     date: 2026-12-09
     source: docs/validation.md

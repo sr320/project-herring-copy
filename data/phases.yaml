@@ -17,7 +17,7 @@ phases:
   - id: "2"
     title: Validation
     status: in_progress
-    note: Truth set from the 14 fish with haplotype-resolved assemblies built on raven 2026-12-09; the 12 with Illumina reads downsampled to 15x, 5x and 2x, with copy number at each depth, the same day. The SV callers (CNVpytor, delly, Manta, SURVIVOR) are running on raven; the truvari benchmark and thresholds follow. Details in docs/validation.md.
+    note: All four stages ran on raven by 2026-12-12, scored against the 14 fish with two haplotype assemblies (12 with Illumina reads, at full depth and downsampled to 15x, 5x and 2x). The truth set sets aside leftover haplotigs. No block size or SV size bin meets the targets. At 1 kb, single-fish depth copy number finds 30 % of altered windows, with a false positive rate of 0.16 at full depth and 0.50 at 2x. Manta and delly recover about half of 1-10 kb deletions at 15x or more. Gains and CNVpytor recover almost nothing. Results on gannet, checksum-verified 2026-12-12 (8,463 files, 51 GB). Details in docs/validation.md.
   - id: "3"
     title: Scale-out
     status: in_progress
