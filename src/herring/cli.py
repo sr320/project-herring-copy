@@ -376,13 +376,13 @@ def validate_cmd(sheet, assembly, results, bioproject, depths):
 @click.option("--out", default=None, type=click.Path(dir_okay=False), help="Default: site/data.json.")
 @click.option("--no-ena", is_flag=True, help="Do not ask ENA for each project's FASTQ sizes.")
 @click.option("--no-mirror", is_flag=True, help="Do not read the gannet mirror ledgers.")
-@click.option("--no-results", is_flag=True, help="Do not read alignment and copy number results on gannet.")
+@click.option("--no-results", is_flag=True, help="Do not read alignment, copy number and validation results on gannet.")
 @click.option("--remote", default="origin", show_default=True)
 def build_dashboard_cmd(out, no_ena, no_mirror, no_results, remote):
     """Write site/data.json for the GitHub Pages dashboard (site/index.html)."""
     import urllib.error
 
-    from herring.dashboard import build, read_results, write
+    from herring.dashboard import build, read_results, read_validation, write
     from herring.ena import ENAError
     from herring.mirror import (
         LEDGER_NAME,
@@ -431,8 +431,14 @@ def build_dashboard_cmd(out, no_ena, no_mirror, no_results, remote):
         if results is None:
             click.echo(click.style("gannet results unreadable", fg="yellow"), err=True)
 
+    validation = None
+    if base and not no_results:
+        validation = read_validation(base, get_text)
+        if validation is None:
+            click.echo(click.style("gannet validation results unreadable", fg="yellow"), err=True)
+
     data = build(repo, wanted=wanted, ledgers=ledgers, repo_url=_repo_url(repo, remote), url_base=base,
-                 results=results)
+                 results=results, validation=validation)
     path = write(data, Path(out) if out else repo / "site" / "data.json")
     t = data["totals"]
     click.echo(f"Wrote {path}: {t['projects']} projects, {t['runs']} runs, {t['gb_planned']} GB planned, "

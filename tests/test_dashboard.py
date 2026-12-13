@@ -183,3 +183,52 @@ def test_results_summary_in_build(repo):
     assert c["n"] == 2 and c["aligned"] == 3 and c["species"] == "Atlantic"
     assert c["median_depth"] == 15.5 and c["min_busco_frac"] == 0.7
     assert r["with_copy_number"] == 2 and r["aligned"] == 3
+
+
+def test_excluded_runs_are_counted_per_project(repo):
+    cfg = repo / "data" / "mirror_projects.yaml"
+    cfg.write_text(cfg.read_text() + 'exclude_runs:\n  R2: "broken at ENA and NCBI"\n  ZZ9: "not in scope"\n')
+    data = build(repo, wanted={"PRJA": None, "PRJB": None}, ledgers=None, repo_url="u", url_base=None, now=NOW)
+    assert [p["excluded_runs"] for p in data["projects"]] == [1, 0]
+    assert data["totals"]["excluded_runs"] == 1
+
+
+DEPTH_TIER = ("fish\tset\tdepth\ttier\tblock_kb\tblocks\ttruth_altered\tsensitivity\tsensitivity_gain\t"
+              "sensitivity_loss\tfpr\tprecision\n"
+              "F1\tPRJX\tfull\tq0\t1\t100\t10\t0.4\t0.2\t0.6\t0.1\t0.05\n"
+              "F2\tPRJX\tfull\tq0\t1\t100\t20\t0.2\tNA\t0.4\t0.3\t0.03\n"
+              "F1\tPRJX\tfull\tq20\t1\t100\t10\t0.9\t0.9\t0.9\t0.0\t0.9\n"
+              "POOL2\tPRJX\tfull\tq0\t1\t100\t15\t1\t1\t1\t0\t1\n")
+CALLS = ("set\tdepth\tcaller\tclass\tsize_bin\ttp_base\tfn\ttp_comp\tfp\tfish\trecall\tprecision\tf1\n"
+         "PRJX\tfull\tmanta\tDEL\tall\t3\t1\t3\t1\t2\t0.75\t0.75\t0.75\n"
+         "PRJX\tfull\tmanta\tDEL\t1-10kb\t1\t1\t1\t0\t2\t0.5\t1\t0.67\n"
+         "PRJX\tfull\tmanta\tGAIN\tall\t0\t5\t0\t1\t2\t0\t0\tNA\n"
+         "PRJX-ds2x\t2x\tdelly\tDEL\tall\t0\t4\t0\t0\t2\t0\tNA\tNA\n")
+
+
+def test_validation_summary_means_fish_not_pool_at_mapq0():
+    from herring.dashboard import validation_summary
+    v = validation_summary(DEPTH_TIER, CALLS)
+    (d,) = v["depth"]
+    assert d["depth"] == "full" and d["block_kb"] == 1 and d["fish"] == 2 and d["truth_altered"] == 30
+    assert d["sensitivity"] == pytest.approx(0.3) and d["sensitivity_gain"] == pytest.approx(0.2)
+    assert d["fpr"] == pytest.approx(0.2)
+    calls = {(c["caller"], c["depth"], c["size_bin"]): c for c in v["calls"]}
+    assert set(calls) == {("manta", "full", "all"), ("manta", "full", "1-10kb"), ("delly", "2x", "all")}
+    assert calls[("manta", "full", "all")]["truth_events"] == 4
+    assert calls[("delly", "2x", "all")]["precision"] is None
+
+
+def test_read_validation_from_gannet():
+    import urllib.error
+
+    from herring.dashboard import read_validation
+    pages = {"https://h/p/validation/depth_tier.tsv": DEPTH_TIER, "https://h/p/validation/calls.tsv": CALLS}
+
+    def get(url):
+        if url not in pages:
+            raise urllib.error.HTTPError(url, 404, "nf", {}, None)
+        return pages[url]
+    v = read_validation("https://h/p/", get)
+    assert v["thresholds_url"] == "https://h/p/validation/thresholds.tsv" and len(v["depth"]) == 1
+    assert read_validation("https://h/q", get) is None
