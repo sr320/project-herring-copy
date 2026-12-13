@@ -19,16 +19,16 @@ projects:
     note: Atlantic; 12 Illumina runs (the PacBio runs are left out by platform)
   # Pacific temporal series.
   - accession: PRJNA972458
-    note: Pacific; 892 runs at ~2x; Canada and USA, 1991-2017
+    note: Pacific; 892 runs, ~2x sequenced; Canada and USA, 1991-2017
   - accession: PRJNA1356517
-    note: Pacific; 120 runs at ~5-6x; USA, 1996-2023
+    note: Pacific; 120 runs, ~5-6x sequenced; USA, 1996-2023
   # Atlantic.
   - accession: PRJNA642736
     note: Atlantic and Pacific; 392 runs, pools and individuals; 1979-2013
   - accession: PRJNA1137584
-    note: Atlantic; 86 runs at ~14x; Baltic, 2020-2022
+    note: Atlantic; 86 runs, ~14x sequenced; Baltic, 2020-2022
   - accession: PRJEB25669
-    note: Atlantic; 111 Illumina runs at ~5x; Faroe Islands, 2015-2017
+    note: Atlantic; 111 Illumina runs, ~5x sequenced; Faroe Islands, 2015-2017
   - accession: PRJNA338612
     note: Atlantic and Pacific; 33 runs; North Atlantic, 2014
   - accession: PRJNA930418
@@ -51,6 +51,16 @@ exclude_runs:
   SRR611627: "PRJNA179109; read 2 not whole FASTQ records after NCBI conversion; same 2012 submission as SRR611629, not inspected"
   SRR611636: "PRJNA179109; mates differ after NCBI conversion; same 2012 submission as SRR611629, not inspected"
   SRR611637: "PRJNA179109; read 2 not whole FASTQ records after NCBI conversion; same 2012 submission as SRR611629, not inspected"
+  SRR611606: "PRJNA179107; ENA read 2 not whole FASTQ records; NCBI mates differ (82,657,451 vs 82,657,471 reads); failed 4 times, 2026-12-10 to 2026-12-12"
+  SRR611607: "PRJNA179107; read 2 not whole FASTQ records in both ENA and NCBI copies; failed 4 times, 2026-12-10 to 2026-12-12"
+  SRR611609: "PRJNA179107; ENA refuses connections; NCBI mates differ (97,578,235 vs 97,578,257 reads); failed 4 times, 2026-12-10 to 2026-12-12"
+  SRR611610: "PRJNA179107; read 2 not whole FASTQ records in both ENA and NCBI copies; failed 4 times, 2026-12-10 to 2026-12-12"
+  SRR611615: "PRJNA179107; ENA download ends early (2.82 of 3.06 GB); NCBI read 2 not whole FASTQ records; failed 4 times, 2026-12-10 to 2026-12-12"
+  SRR611616: "PRJNA179107; ENA refuses connections; NCBI mates differ (32,120,501 vs 32,120,509 reads); failed 4 times, 2026-12-10 to 2026-12-12"
+  SRR611619: "PRJNA179110; ENA refuses connections; NCBI read 2 not whole FASTQ records; failed 4 times, 2026-12-10 to 2026-12-12"
+  SRR611620: "PRJNA179110; ENA read 2 has 37,039,622 records but ENA reports 37,039,603 reads; NCBI read 2 not whole FASTQ records; failed 4 times, 2026-12-10 to 2026-12-12"
+  SRR611633: "PRJNA179110; read 2 not whole FASTQ records in both ENA and NCBI copies; failed 4 times, 2026-12-10 to 2026-12-12"
+  SRR611634: "PRJNA179110; read 2 not whole FASTQ records in both ENA and NCBI copies; failed 4 times, 2026-12-10 to 2026-12-12"
 
 # Not mirrored: ancient DNA (PRJEB52723, PRJEB77597, PRJEB54658), a stretch
 # goal; RAD-seq and RNA-seq projects.

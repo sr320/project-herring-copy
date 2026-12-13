@@ -8,12 +8,12 @@ phases:
     note: ENA run inventory taken 2026-11-25; curated metadata/samples.tsv and literature review still to do.
   - id: 0b
     title: Mirror to gannet
-    status: in_progress
-    note: Nightly cron on raven since 2026-11-26. By 2026-12-06, 6.0 TB of 6.7 TB on gannet (3,360 of 3,492 files); 8 of 13 BioProjects complete. Paused 2026-12-03 evening to give red-whale the staging disk, resumed 2026-12-04 with three times the compression threads. Now on PRJNA930418 (64 of 88 files), then the four smaller projects (about 0.4 TB). All from NCBI so far.
+    status: done
+    note: "All 13 BioProjects on gannet by 2026-12-10: 3,472 FASTQ files (7.6 TB as stored), all from NCBI and checked against ENA's MD5s. Ten runs from the 2012 early-pool projects (PRJNA179107, PRJNA179110) were left out on 2026-12-12, as were four from PRJNA179109 earlier, because their deposited reads are broken at both ENA and NCBI. A nightly job on raven keeps the mirror in step with ENA."
   - id: "1"
     title: Pilot
     status: done
-    note: Reference, align and copy number workflows built and tested. The 12 truth-set fish aligned by 2026-11-30 (99.7 % mapped, 22-32x). The 2026-11-30 pilot of 38 samples from four BioProjects ran without failures; copy number puts 93-98 % of BUSCO genes at 2 copies at 50-65x and 84-93 % at 3-5x, but PRJNA972458 (~2x) is usable only at the population level. Pacific fish aligned to the Kotzebue Sound assembly too (2026-12-01) map slightly more cleanly with the same copy number QC. All results on gannet.
+    note: Reference, alignment and copy number workflows built and tested. The 12 truth-set fish were aligned by 2026-11-30 (99.7 % of reads mapped, 28-40x median depth). On the 2026-11-30 pilot of 38 samples from four BioProjects, 93-98 % of BUSCO genes were called at 2 copies at 50-65x and 84-93 % at 3-5x. Pacific fish map slightly more cleanly to the Kotzebue Sound assembly, with the same copy number QC.
   - id: "2"
     title: Validation
     status: in_progress
@@ -21,7 +21,7 @@ phases:
   - id: "3"
     title: Scale-out
     status: in_progress
-    note: One BioProject batch at a time. PRJNA1137584 (86 fish, Ch_v3.1) aligned on raven 2026-12-04 to 2026-12-06 (2 d 5 h, no failures), then PRJEB25669 (105 fish from 111 runs, Ch_v3.1) on 2026-12-06 to 2026-12-07 (17 h, no failures). Copy number for both ran on raven and both are on gannet, checksum-verified (PRJNA1137584 on 2026-12-07, PRJEB25669 on 2026-12-08). PRJNA1137584 had median 9.8x (2.0-14.1x), genome median copy number 1.90, 83 % of BUSCO genes at 1.5-2.5 copies (10 fish below 60 %); PRJEB25669 median 2.1x (0.6-127x, one deep fish), genome median 1.88, 77 % (none below 60 %). Uploads from raven ran at about 3 MB/s because the mirrors' staging shares 8TB_HDD_03. PRJNA1356517 done on raven 2026-12-03 (all 108 remaining fish, no failures), with copy number and upload to gannet checksum-verified. PRJNA972458 runs on klone ckpt-all with bin/klone/, covering the 880 fish not in the pilot in four batches of 220, each aligned to both assemblies. Batch 1 on gannet 2026-12-03, batches 2 and 3 on 2026-12-04, batch 4 on 2026-12-05 (all 892 fish aligned to both assemblies; staged reads cleared from klone). About 4-8 h per assembly per batch; preempted tasks retry cleanly. Copy number for all 892 fish ran on raven (452 on 2026-12-04, the other 440 on 2026-12-05), both assemblies, and is on gannet. Median 1.3x (0.4-2.9x), genome median copy number 1.89, 72 % of BUSCO genes at 2 copies on Ch_v3.1 (5th percentile 63 %, 27 fish below 60 %), as in the pilot.
+    note: "One BioProject at a time: align to Ch_v3.1, call copy number, upload to gannet and verify by checksum. Done by 2026-12-08, all without failures: PRJNA972458 (892 fish, median 1.3x, also aligned to the Kotzebue Sound assembly), PRJNA1356517 (120 fish, 3.3x), PRJNA1137584 (86 fish, 9.3x) and PRJEB25669 (105 fish, 2.0x). Still to run: the other 380 samples of PRJNA642736 and six more BioProjects. Per-run dates and logs are in the repository history."
   - id: "4"
     title: CNV catalogue
     status: not_started

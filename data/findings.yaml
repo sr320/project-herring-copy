@@ -13,8 +13,8 @@ findings:
     phase: "2"
     date: 2026-12-12
     source: docs/validation.md
-  - title: Copy number fades slowly with depth
-    text: "Downsampling the 12 truth-set fish lowers the share of BUSCO genes at 1.5-2.5 copies from 81-95 % at full depth (28-40x) to 80-94 % at 15x, 77-89 % at 5x and 70-80 % at 2x. Genome median copy number stays at 1.78-1.93 throughout."
+  - title: The copy number baseline fades slowly with depth
+    text: "Downsampling the 12 truth-set fish lowers the share of BUSCO genes at 1.5-2.5 copies from 81-95 % at full depth (28-40x) to 80-94 % at 15x, 77-89 % at 5x and 70-80 % at 2x. Genome median copy number stays at 1.78-1.93 throughout. This checks calibration on known single-copy genes, not whether real changes are found."
     phase: "2"
     date: 2026-12-09
     source: docs/validation.md
@@ -23,8 +23,8 @@ findings:
     phase: "2"
     date: 2026-12-09
     source: docs/validation.md
-  - title: Copy number works down to a few x
-    text: Copy number puts 93-98 % of BUSCO genes at 2 copies at 50-65x and 84-93 % at 3-5x.
+  - title: The copy number baseline holds down to a few x
+    text: Copy number puts 93-98 % of BUSCO genes (known single-copy) at 2 copies at 50-65x and 84-93 % at 3-5x. This checks calibration, not whether real changes are found; see the phase 2 validation.
     phase: "1"
     date: 2026-11-30
   - title: About 1x is for populations, not individuals

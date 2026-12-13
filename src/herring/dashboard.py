@@ -12,6 +12,7 @@ it is assembled from:
 * raw/<ACCESSION>/mirror_manifest.tsv      what is mirrored on gannet (data_host.yaml url_base)
 * depth/<BIOPROJECT>/, copynumber/<BIOPROJECT>/<BP>.<ACC>.cn_qc.tsv
                                            samples aligned, and copy number QC per cohort, on gannet
+* validation/depth_tier.tsv, calls.tsv     phase 2 scores against the assembled fish, on gannet
 
 The Pages workflow (.github/workflows/pages.yml) runs `herring build-dashboard`
 on every push to main and every few hours, so mirror progress shows up without
@@ -31,7 +32,7 @@ from pathlib import Path
 
 import yaml
 
-from herring.mirror import ena_md5, load_mirror_config
+from herring.mirror import ena_md5, excluded_runs, load_mirror_config
 from herring.reference import load_assemblies
 
 INVENTORY_GLOB = "ena-runs-*.tsv"
@@ -94,7 +95,8 @@ def project_inventory(rows: list[dict], cfg: dict) -> dict[str, dict]:
         if acc not in accs or not _in_scope(r, cfg):
             continue
         p = out.setdefault(acc, {"species": Counter(), "countries": Counter(), "years": Counter(),
-                                 "undated": 0, "bases": 0})
+                                 "undated": 0, "bases": 0, "run_ids": set()})
+        p["run_ids"].add(r.get("run_accession"))
         p["species"][SPECIES[r["scientific_name"]]] += 1
         country = (r.get("country") or "").split(":")[0].strip()
         if country:
@@ -259,6 +261,61 @@ def results_summary(results: dict | None, projects: list[dict], assemblies: list
             "bioprojects": len({c["bioproject"] for c in cohorts})}
 
 
+VALIDATION_DEPTHS = ("full", "15x", "5x", "2x")
+VALIDATION_CALLERS = (("manta", "Manta"), ("delly", "delly"), ("merged", "merged (2+ callers)"))
+
+
+def _tsv(text: str) -> list[dict]:
+    return list(csv.DictReader(text.splitlines(), delimiter="\t"))
+
+
+def validation_summary(depth_tier: str, calls: str) -> dict:
+    """Phase 2 headline numbers from herring validate's depth_tier.tsv and calls.tsv (MAPQ 0 tier).
+
+    depth: per depth and block size, the mean over fish (not the pseudo-pool) of
+    sensitivity (all, gains, losses), false positive rate and precision, and the
+    truth-altered blocks summed over fish. calls: deletion recall and precision
+    per caller and depth, over all sizes and for 1-10 kb.
+    """
+    depth = []
+    rows = [r for r in _tsv(depth_tier) if r.get("tier") == "q0" and not r["fish"].startswith("POOL")]
+    for d in VALIDATION_DEPTHS:
+        for kb in ("1", "10"):
+            rs = [r for r in rows if r["depth"] == d and r["block_kb"] == kb]
+            if not rs:
+                continue
+            depth.append({"depth": d, "block_kb": int(kb), "fish": len(rs),
+                          "truth_altered": sum(int(_num(r["truth_altered"]) or 0) for r in rs),
+                          **{k: _mean_of(rs, k) for k in ("sensitivity", "sensitivity_gain", "sensitivity_loss",
+                                                          "fpr", "precision")}})
+    crows = {(r["depth"], r["caller"], r["class"], r["size_bin"]): r for r in _tsv(calls)}
+    out_calls = []
+    for caller, label in VALIDATION_CALLERS:
+        for d in VALIDATION_DEPTHS:
+            for size in ("all", "1-10kb"):
+                r = crows.get((d, caller, "DEL", size))
+                if r:
+                    out_calls.append({"caller": caller, "label": label, "depth": d, "size_bin": size,
+                                      "recall": _num(r["recall"]), "precision": _num(r["precision"]),
+                                      "truth_events": int((_num(r["tp_base"]) or 0) + (_num(r["fn"]) or 0))})
+    return {"depth": depth, "calls": out_calls}
+
+
+def _mean_of(rows: list[dict], key: str) -> float | None:
+    xs = [v for v in (_num(r.get(key)) for r in rows) if v is not None]
+    return round(statistics.fmean(xs), 4) if xs else None
+
+
+def read_validation(url_base: str, get) -> dict | None:
+    """validation_summary() of the files on gannet; None if they are missing or unreadable."""
+    base = url_base.rstrip("/") + "/validation/"
+    try:
+        return validation_summary(get(base + "depth_tier.tsv"), get(base + "calls.tsv")) | {
+            "url": base, "thresholds_url": base + "thresholds.tsv"}
+    except (urllib.error.URLError, OSError, KeyError):
+        return None
+
+
 def _git(repo: Path, *args: str) -> str:
     proc = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True)
     return proc.stdout.strip() if proc.returncode == 0 else ""
@@ -266,7 +323,7 @@ def _git(repo: Path, *args: str) -> str:
 
 def build(repo: Path, *, wanted: dict[str, list[dict] | None], ledgers: dict[str, dict] | None,
           repo_url: str, url_base: str | None, results: dict | None = None,
-          now: datetime | None = None) -> dict:
+          validation: dict | None = None, now: datetime | None = None) -> dict:
     """The dashboard's data.
 
     `wanted`: per accession, the files the mirror wants (from ENA), or None if ENA
@@ -278,12 +335,13 @@ def build(repo: Path, *, wanted: dict[str, list[dict] | None], ledgers: dict[str
     cfg = load_mirror_config(repo)
     rows = load_inventory(repo)
     inv = project_inventory(rows, cfg)
+    excluded = excluded_runs(repo)
     projects = []
     for p in cfg["projects"]:
         acc = p["accession"]
         files = wanted.get(acc)
         i = inv.get(acc) or {"species": Counter(), "countries": Counter(), "years": Counter(),
-                             "undated": 0, "bases": 0}
+                             "undated": 0, "bases": 0, "run_ids": set()}
         m = mirror_summary(files, (ledgers or {}).get(acc)) if ledgers is not None else None
         planned_gb = round(sum(int(f["bytes"] or 0) for f in files) / 1e9, 1) if files is not None else None
         years = sorted(i["years"])
@@ -301,6 +359,7 @@ def build(repo: Path, *, wanted: dict[str, list[dict] | None], ledgers: dict[str
             "countries": [c for c, _ in i["countries"].most_common()],
             "years": [years[0], years[-1]] if years else None,
             "undated": i["undated"],
+            "excluded_runs": len(i["run_ids"] & set(excluded)),
             "files_planned": len(files) if files is not None else None,
             "gb_planned": planned_gb,
             "mirror": m, "state": state,
@@ -319,6 +378,7 @@ def build(repo: Path, *, wanted: dict[str, list[dict] | None], ledgers: dict[str
         "files_planned": sum(x["files_planned"] or 0 for x in projects),
         "mirrored_gb": round(sum((x["mirror"] or {}).get("gb", 0) for x in projects), 1),
         "mirrored_files": sum((x["mirror"] or {}).get("files", 0) for x in projects),
+        "excluded_runs": sum(x["excluded_runs"] for x in projects),
         "projects_complete": sum(x["state"] == "complete" for x in projects),
         "countries": len({c for x in projects for c in x["countries"]}),
         "phases_done": sum(ph.get("status") == "done" for ph in phases),
@@ -336,6 +396,7 @@ def build(repo: Path, *, wanted: dict[str, list[dict] | None], ledgers: dict[str
         "time": sampling_through_time(rows, cfg),
         "results_available": summary is not None,
         "results": summary,
+        "validation": validation,
         "totals": totals,
     }
 

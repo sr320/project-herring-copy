@@ -149,6 +149,21 @@
   .scatter circle.Pacific { fill: var(--series-2); }
   .scatter circle.hover { stroke: var(--text-primary); stroke-width: 2; fill-opacity: 1; }
   .files a { margin-right: 8px; font-size: 13px; }
+  .mirror-cell .txt { white-space: normal; min-width: 150px; }
+  .excluded { font-size: 12px; color: var(--text-muted); white-space: normal; max-width: 180px; }
+  .terms { margin-top: 16px; padding: 12px 16px; font-size: 14px; }
+  .terms summary { cursor: pointer; color: var(--link); font-weight: 600; }
+  .terms dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 10px 0 0; }
+  .terms dt { font-weight: 600; }
+  .terms dd { margin: 0; color: var(--text-secondary); }
+  @media (max-width: 560px) { .terms dl { grid-template-columns: 1fr; } .terms dd { margin-bottom: 6px; } }
+  .answer { margin: 0 0 12px; padding: 10px 14px; font-size: 14px; max-width: 760px; border-left: 3px solid var(--fill); }
+  .vgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 1060px) { .vgrid { grid-template-columns: 1fr; } }
+  .vgrid th, .vgrid td { padding: 8px 10px; }
+  .vgrid h3 { margin: 12px 12px 0; font-size: 14px; }
+  .vgrid .sub { margin: 2px 12px 4px; font-size: 12px; color: var(--text-muted); white-space: normal; }
+  .low { color: var(--text-muted); }
   .gap { font-size: 12px; color: var(--text-muted); }
   footer { margin-top: 40px; font-size: 13px; color: var(--text-muted); }
 </style>
@@ -165,6 +180,22 @@
 
   <div class="tiles" id="tiles"></div>
 
+  <details class="card terms">
+    <summary>Terms used on this page</summary>
+    <dl>
+      <dt>Copy number</dt><dd>How many copies of a stretch of DNA a fish carries. Most of the genome is at 2, one from each parent; a deletion lowers it, a duplication raises it.</dd>
+      <dt>Depth (×)</dt><dd>How many reads cover a position on average. Here it is the median over 1 kb windows that pass the filters, which runs lower than the raw sequencing amount quoted in project notes.</dd>
+      <dt>BioProject</dt><dd>One public dataset in the NCBI/ENA archives, usually one study.</dd>
+      <dt>gannet, raven</dt><dd>The lab's storage server (holds the reads and results) and compute server (runs the pipelines).</dd>
+      <dt>BUSCO genes</dt><dd>About 1,700 genes known to be single-copy across fish. The share called at copy number 2 checks that the baseline is calibrated.</dd>
+      <dt>Truth set</dt><dd>Copy number read directly from 14 fish with two complete genome assemblies, used to score the short-read methods.</dd>
+      <dt>Sensitivity, recall</dt><dd>Share of real changes that a method finds.</dd>
+      <dt>Precision</dt><dd>Share of a method's calls that are real.</dd>
+      <dt>False positive rate</dt><dd>Share of unchanged regions wrongly called changed.</dd>
+      <dt>MAPQ ≥ 20</dt><dd>Only reads placed confidently in the genome are counted.</dd>
+    </dl>
+  </details>
+
   <section aria-labelledby="h-findings" id="findings-section" hidden>
     <h2 id="h-findings">Key findings</h2>
     <p class="lede">What the work so far shows, newest first. Written by hand in <code>data/findings.yaml</code>; the tables below hold the full results.</p>
@@ -174,18 +205,19 @@
   <section aria-labelledby="h-phases">
     <h2 id="h-phases">Phases</h2>
     <p class="lede">From the plan. Phases 1 and 2 gate the rest: the downsampling experiment decides how far the low-coverage samples can be used.</p>
+    <p class="card answer"><b>Phase 2's answer (Dec 12, 2026):</b> short reads do not reliably find copy number changes in single fish. Calls work best for deletions of about 1–10 kb at 15× or more, and even there find only about half. Low-coverage samples are for averages over genes, regions and populations, not for calls in one fish. See <a href="#h-validation">Validation</a>.</p>
     <div class="phases" id="phases"></div>
   </section>
 
   <section aria-labelledby="h-projects">
     <h2 id="h-projects">Reads on gannet</h2>
-    <p class="lede">One row per BioProject, in the order the nightly mirror on raven works through them. Whole-genome Illumina runs only; sizes are ENA's, progress is read from each project's ledger on gannet.</p>
+    <p class="lede">One row per BioProject, in the order the nightly mirror on raven works through them. Whole-genome Illumina runs only. <em>ENA FASTQ GB</em> is ENA's size; gannet holds NCBI's copy of the same reads, compressed differently, so its sizes run larger. Progress counts files. Runs whose deposited reads are broken at both ENA and NCBI are left out and listed under State.</p>
     <div class="card scroll">
       <table id="projects">
         <thead>
           <tr>
             <th>BioProject</th><th>Species</th><th class="num">Runs</th><th>Collected</th>
-            <th class="num">FASTQ GB</th><th>On gannet</th><th>State</th>
+            <th class="num">ENA FASTQ GB</th><th>On gannet</th><th>State</th>
           </tr>
         </thead>
         <tbody></tbody>
@@ -208,6 +240,23 @@
       </table>
     </div>
     <div class="card chart scatter" id="scatter" style="margin-top:12px"></div>
+  </section>
+
+  <section aria-labelledby="h-validation" id="validation-section" hidden>
+    <h2 id="h-validation">Validation: are real copy number changes found?</h2>
+    <p class="lede">Phase 2 scores the short-read methods against the truth set: 12 fish with both assemblies and Illumina reads, at full depth (28–40×) and downsampled to 15×, 5× and 2×. Targets: sensitivity or recall ≥ 0.8 with false positive rate ≤ 0.05 or precision ≥ 0.8. <b>No size or depth meets them.</b> Values below 0.5 are greyed. <span id="validation-links"></span></p>
+    <div class="vgrid">
+      <div class="card scroll">
+        <h3>Copy number from depth, one fish at a time</h3>
+        <div class="sub">Mean over 12 fish. A window or block is "changed" if its copy number differs from 2 by 0.5 or more. About 2 % of windows are really changed, so even a small false positive rate swamps the real calls.</div>
+        <table id="vdepth"><thead><tr><th>Depth</th><th class="num">Block</th><th class="num">Sensitivity</th><th class="num">losses</th><th class="num">gains</th><th class="num">False pos. rate</th><th class="num">Precision</th></tr></thead><tbody></tbody></table>
+      </div>
+      <div class="card scroll">
+        <h3>Deletions called from read pairs and split reads</h3>
+        <div class="sub">Recall / precision, summed over 12 fish. Duplications and insertions are almost never found (recall ≤ 0.14); CNVpytor, a depth-based caller, finds close to nothing.</div>
+        <table id="vcalls"><thead><tr><th>Caller</th><th>Sizes</th><th class="num">full</th><th class="num">15×</th><th class="num">5×</th><th class="num">2×</th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
   </section>
 
   <section aria-labelledby="h-time">
@@ -257,17 +306,19 @@
   if (warns.length) { $("warn").hidden = false; $("warn").textContent = warns.join(" "); }
 
   // --- Tiles
-  const pct = t.gb_planned ? (100 * t.mirrored_gb) / t.gb_planned : 0;
+  const pct = t.files_planned ? Math.min(100, (100 * t.mirrored_files) / t.files_planned) : 0;
   const current = data.phases.filter((p) => p.status === "in_progress").map((p) => p.title);
   const sp = t.runs_by_species || {};
   const tiles = [
     { label: "BioProjects", value: fmt(t.projects), sub: `${fmt(t.runs)} runs · ${fmt(sp.Atlantic)} Atlantic, ${fmt(sp.Pacific)} Pacific` },
     { label: "FASTQ to mirror", value: `${fmt(t.gb_planned / 1000, 1)} TB`, sub: `${fmt(t.files_planned)} files${t.planned_complete ? "" : " (incomplete)"}` },
-    { label: "On gannet", value: `${fmt(pct, pct && pct < 10 ? 1 : 0)}%`, sub: `${fmt(t.mirrored_gb, 1)} GB · ${fmt(t.projects_complete)} of ${fmt(t.projects)} projects complete` },
+    { label: "Reads on gannet", value: `${fmt(pct, pct && pct < 10 ? 1 : pct > 99 && pct < 100 ? 1 : 0)}%`,
+      sub: `${fmt(t.mirrored_files)} of ${fmt(t.files_planned)} files · ${fmt(t.projects_complete)} of ${fmt(t.projects)} projects complete` +
+        (t.excluded_runs ? ` · ${fmt(t.excluded_runs)} broken runs left out` : "") },
     { label: "Copy number", value: data.results ? fmt(data.results.with_copy_number) : "—",
       sub: data.results ? `samples from ${fmt(data.results.bioprojects)} BioProjects · ${fmt(data.results.aligned)} aligned` : "results unreadable" },
     { label: "Countries sampled", value: fmt(t.countries), sub: "as deposited; some runs have none" },
-    { label: "Phases done", value: `${fmt(t.phases_done)} of ${fmt(data.phases.length)}`, sub: current.length ? `now: ${esc(current.join(", "))}` : "" },
+    { label: "Phases done", value: `${fmt(t.phases_done)} of ${fmt(data.phases.length)}`, sub: current.length ? `in progress: ${esc(current.join(", "))}` : "" },
   ];
   $("tiles").innerHTML = tiles.map((x) => `<div class="card tile"><div class="label">${esc(x.label)}</div>` +
     `<div class="value">${x.value}</div><div class="sub">${x.sub}</div></div>`).join("");
@@ -304,12 +355,13 @@
     const m = p.mirror;
     let mirror = `<span class="muted">—</span>`;
     if (m) {
-      const share = p.gb_planned ? Math.min(100, (100 * m.gb) / p.gb_planned) : 0;
+      const share = p.files_planned ? Math.min(100, (100 * m.files) / p.files_planned) : 0;
       const src = m.files ? ` · ${fmt(m.from_ncbi)} NCBI, ${fmt(m.from_ena)} ENA` : "";
       mirror = `<div class="mirror-cell"><div class="bar${p.state === "complete" ? " complete" : ""}" role="img" aria-label="${fmt(share)}% on gannet"><span style="width:${share}%"></span></div>` +
         `<div class="txt">${p.mirror_url && m.files ? `<a href="${esc(p.mirror_url)}">${fmt(m.gb, 1)} GB</a>` : `${fmt(m.gb, 1)} GB`} · ${fmt(m.files)} of ${fmt(p.files_planned)} files${src}</div></div>`;
     }
-    const last = m && m.last_mirrored ? `<div class="muted" style="font-size:12px">${esc(m.last_mirrored)}</div>` : "";
+    const last = (m && m.last_mirrored ? `<div class="muted" style="font-size:12px">${esc(m.last_mirrored)}</div>` : "") +
+      (p.excluded_runs ? `<div class="excluded">${fmt(p.excluded_runs)} of ${fmt(p.runs)} runs left out: reads broken at ENA and NCBI</div>` : "");
     return `<tr>
       <td><div class="acc"><a href="${esc(p.url)}">${esc(p.accession)}</a></div><div class="note">${esc(p.note)}</div></td>
       <td>${species}</td>
@@ -391,12 +443,12 @@
     const species = (c) => c.species ? `<span class="sw ${esc(c.species)}" aria-hidden="true"></span>` : "";
     rbody.innerHTML = rs.cohorts.map((c, i) => {
       const first = i === 0 || rs.cohorts[i - 1].bioproject !== c.bioproject;
-      const gap = c.aligned != null && c.n < c.aligned ? `<div class="gap">${fmt(c.aligned - c.n)} aligned, not yet run</div>` : "";
+      const gap = c.default_assembly && c.aligned != null && c.n < c.aligned ? `<div class="gap">${fmt(c.aligned - c.n)} aligned, not yet run</div>` : "";
       const files = [`<a href="${esc(c.qc_url)}">QC</a>`, ...Object.entries(c.matrix_urls).map(([t, u]) => `<a href="${esc(u)}" title="gene × sample copy number, ${esc(t)}">genes ${esc(t)}</a>`)].join("");
       return `<tr>
         <td>${first ? `<span class="sp">${species(c)}<span class="acc">${esc(c.bioproject)}</span></span>` : ""}</td>
         <td>${esc(c.assembly)}${c.default_assembly ? "" : ` <span class="muted">(Pacific)</span>`}</td>
-        <td class="num">${first ? fmt(c.aligned) : ""}</td>
+        <td class="num">${first ? fmt(c.aligned) : `<span class="muted" title="Aligned fish are counted once per BioProject, on its first row">—</span>`}</td>
         <td class="num">${fmt(c.n)}${gap}</td>
         <td class="num">${fmt(c.median_depth, 1)}×</td>
         <td class="num">${fmt(c.median_genome_cn, 2)}</td>
@@ -424,8 +476,8 @@
     g += `<text class="title" x="${(SL + SW - SR) / 2}" y="${SH - 4}" text-anchor="middle">median depth of passing windows (log scale)</text>`;
     const dots = pts.map((p, i) => `<circle class="${esc(p.species)}" data-i="${i}" cx="${sx(p.depth)}" cy="${sy(p.busco_frac)}" r="4.5"/>`).join("");
     const sps = [...new Set(pts.map((p) => p.species))];
-    $("scatter").innerHTML = `<div class="panel"><h3>Does copy number hold up at low depth?</h3>
-      <div class="sub">Each dot is one fish aligned to ${esc(rs.default_assembly)}: share of single-copy BUSCO genes called at copy number 2 against depth. ${fmt(pts.length)} samples.</div>
+    $("scatter").innerHTML = `<div class="panel"><h3>Is the copy number baseline sound at low depth?</h3>
+      <div class="sub">Each dot is one fish aligned to ${esc(rs.default_assembly)}: share of single-copy BUSCO genes called at copy number 2 against depth. ${fmt(pts.length)} samples. This checks calibration on genes known to be at 2 copies; it does not show whether real changes are found. For that, see <a href="#h-validation">Validation</a>.</div>
       <ul class="legend">${sps.map((s) => `<li><span class="sw ${esc(s)}" aria-hidden="true"></span>${esc(s)}</li>`).join("")}</ul>
       <svg viewBox="0 0 ${SW} ${SH}" role="img" aria-label="BUSCO genes at copy number 2 against sequencing depth, per sample">${g}${dots}</svg></div>`;
     $("scatter").querySelectorAll("circle").forEach((el) => {
@@ -437,6 +489,29 @@
       });
       el.addEventListener("mouseleave", () => { el.classList.remove("hover"); tip.style.display = "none"; });
     });
+  }
+
+  // --- Validation (phase 2)
+  const v = data.validation;
+  if (v && (v.depth.length || v.calls.length)) {
+    $("validation-section").hidden = false;
+    const cell = (x) => x == null ? `<td class="num muted">—</td>` : `<td class="num${x < 0.5 ? " low" : ""}">${fmt(x, 2)}</td>`;
+    const depthName = (d) => d === "full" ? "full" : d.replace("x", "×");
+    $("vdepth").querySelector("tbody").innerHTML = v.depth.map((r) => `<tr><td>${esc(depthName(r.depth))}</td>` +
+      `<td class="num">${fmt(r.block_kb)} kb</td>${cell(r.sensitivity)}${cell(r.sensitivity_loss)}${cell(r.sensitivity_gain)}` +
+      `<td class="num">${fmt(r.fpr, 2)}</td>${cell(r.precision)}</tr>`).join("");
+    const pairs = {};
+    for (const c of v.calls) (pairs[`${c.label}|${c.size_bin}`] ||= {})[c.depth] = c;
+    $("vcalls").querySelector("tbody").innerHTML = Object.entries(pairs).map(([k, byDepth]) => {
+      const [label, size] = k.split("|");
+      const cells = ["full", "15x", "5x", "2x"].map((d) => {
+        const c = byDepth[d];
+        if (!c || c.recall == null) return `<td class="num muted">—</td>`;
+        return `<td class="num${c.recall < 0.5 ? " low" : ""}">${fmt(c.recall, 2)} / ${fmt(c.precision, 2)}</td>`;
+      }).join("");
+      return `<tr><td>${esc(label)}</td><td>${size === "all" ? "all" : esc(size.replace("kb", " kb"))}</td>${cells}</tr>`;
+    }).join("");
+    $("validation-links").innerHTML = `Full results: <a href="${esc(data.repo_url)}/blob/main/docs/validation.md">docs/validation.md</a> · <a href="${esc(v.thresholds_url)}">thresholds.tsv</a> · <a href="${esc(v.url)}">all files</a>.`;
   }
 
   $("links").innerHTML = ` <a href="${esc(data.repo_url)}">Repository</a> · <a href="${esc(data.repo_url)}/blob/main/PLAN.md">Plan</a> · <a href="${esc(data.repo_url)}/blob/main/docs/fastq_mirror.md">Mirror how-to</a> · <a href="${esc(data.repo_url)}/blob/main/docs/copynumber.md">Copy number method</a>`;

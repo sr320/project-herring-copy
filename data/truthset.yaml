@@ -1,7 +1,8 @@
 # The CNV truth set (PLAN.md 3.5, phase 2): fish with haplotype-resolved
 # assemblies. Each fish has two contig-level haplotype assemblies (HiFi, from
 # PRJNA1023520's PacBio runs). The 12 with `illumina: true` also have Illumina
-# reads in PRJNA1023520, aligned 2026-11-30 at 22-32x; those are the ones the
+# reads in PRJNA1023520, aligned 2026-11-30 at 22-32x mean depth (28-40x median
+# over passing 1 kb windows, the dashboard's measure); those are the ones the
 # short-read calls are scored against. NSSH2 and NSSH10 have no Illumina run.
 #
 # The plan expected 16 fish (32 assemblies); NCBI had 14 (28) on 2026-12-08.
