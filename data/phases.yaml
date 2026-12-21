@@ -21,7 +21,7 @@ phases:
   - id: "3"
     title: Scale-out
     status: in_progress
-    note: "One BioProject at a time: align to Ch_v3.1, call copy number, upload to gannet and verify by checksum. Done by 2026-12-08, all without failures: PRJNA972458 (892 fish, median 1.3x, also aligned to the Kotzebue Sound assembly), PRJNA1356517 (120 fish, 3.3x), PRJNA1137584 (86 fish, 9.3x) and PRJEB25669 (105 fish, 2.0x). Still to run: the other 380 samples of PRJNA642736 and six more BioProjects. Per-run dates and logs are in the repository history."
+    note: "One BioProject at a time: align to Ch_v3.1, call copy number, upload to gannet and verify by checksum. Done by 2026-12-08, all without failures: PRJNA972458 (892 fish, median 1.3x, also aligned to the Kotzebue Sound assembly), PRJNA1356517 (120 fish, 3.3x), PRJNA1137584 (86 fish, 9.3x) and PRJEB25669 (105 fish, 2.0x). PRJNA642736 (157 samples, pools and individuals) was aligned in four batches from 2026-12-12 to 2026-12-20 with copy number for all 157; results on gannet, checksum-verified 2026-12-21 (5,131 files, 993 GB). Running since 2026-12-21: the last six BioProjects (PRJNA338612, PRJNA179107, PRJNA179110, PRJEB32358, PRJNA930418, PRJNA356817; 121 samples). PRJNA179109 needs nothing more: its two usable runs were done in the pilot. Per-run dates and logs are in the repository history."
   - id: "4"
     title: CNV catalogue
     status: not_started
